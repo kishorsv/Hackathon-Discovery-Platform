@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion } from 'motion/react';
 import { 
   ShieldCheck, 
   MapPin, 
@@ -18,7 +19,13 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { Hackathon } from '../types';
-import { formatCurrency, formatDate, getTimeRemaining, triggerConfetti } from '../utils/formatters';
+import { 
+  formatCurrency, 
+  formatDate, 
+  getTimeRemaining, 
+  getRegistrationProgress, 
+  triggerConfetti 
+} from '../utils/formatters';
 
 interface HackathonCardProps {
   hackathon: Hackathon;
@@ -36,18 +43,23 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
   onFilterByTech,
 }) => {
   const [countdown, setCountdown] = useState(getTimeRemaining(hackathon.registrationDeadline));
+  const [progress, setProgress] = useState(
+    getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart)
+  );
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     // Initial sync
     setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+    setProgress(getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart));
 
     // Update real-time countdown every second
     const timer = setInterval(() => {
       setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+      setProgress(getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart));
     }, 1000);
     return () => clearInterval(timer);
-  }, [hackathon.registrationDeadline]);
+  }, [hackathon.registrationDeadline, hackathon.registrationStart]);
 
   const handleShare = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -230,7 +242,7 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
           </div>
         </div>
 
-        {/* Real-time Countdown Section with Distinct Urgency Color Styling */}
+        {/* Real-time Countdown Section with Framer Motion Urgency Progress Bar */}
         {isUrgent ? (
           <div
             id={`urgent-countdown-${hackathon.id}`}
@@ -249,7 +261,7 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
             </div>
 
             {/* Real-time Countdown Digital Unit Display */}
-            <div className="grid grid-cols-4 gap-1.5 text-center">
+            <div className="grid grid-cols-4 gap-1.5 text-center mb-2.5">
               <div className="p-1.5 rounded-lg bg-black/60 border border-amber-500/25">
                 <span className="block font-mono text-sm font-black text-white">
                   {countdown.days.toString().padStart(2, '0')}
@@ -275,30 +287,88 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
                 <span className="block text-[8px] font-bold text-amber-400/90 uppercase">Secs</span>
               </div>
             </div>
+
+            {/* Framer Motion Urgency Progress Meter */}
+            <div className="pt-2 border-t border-amber-500/20">
+              <div className="flex items-center justify-between text-[10px] mb-1 font-medium">
+                <span className="text-amber-300/90 flex items-center gap-1.5">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500"></span>
+                  </span>
+                  <span>Closing Window Progress</span>
+                </span>
+                <span className="font-mono text-[10px] font-bold text-amber-200">
+                  {progress.urgentProgress}%
+                </span>
+              </div>
+
+              {/* Framer Motion Animated Urgency Progress Bar */}
+              <div className="relative w-full h-2 rounded-full bg-black/70 border border-amber-500/30 overflow-hidden shadow-inner">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${progress.urgentProgress}%` }}
+                  transition={{ duration: 0.8, ease: 'easeOut' }}
+                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 relative"
+                >
+                  {/* Shimmer light animation */}
+                  <motion.div
+                    className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent w-full"
+                    animate={{ x: ['-100%', '200%'] }}
+                    transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
+                  />
+                </motion.div>
+              </div>
+            </div>
           </div>
         ) : (
-          <div
-            className={`px-3 py-1.5 rounded-xl border text-xs flex items-center justify-between gap-2 mb-4 font-medium ${
-              countdown.isExpired
-                ? 'bg-slate-800/60 text-slate-400 border-slate-700'
-                : 'bg-indigo-950/40 text-indigo-300 border-indigo-500/25'
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="text-[11px]">Deadline:</span>
+          <div className="mb-4">
+            <div
+              className={`px-3 py-1.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                countdown.isExpired
+                  ? 'bg-slate-800/60 text-slate-400 border-slate-700'
+                  : 'bg-indigo-950/40 text-indigo-300 border-indigo-500/25'
+              } font-medium mb-1.5`}
+            >
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="text-[11px]">Deadline:</span>
+              </div>
+              <div className="font-mono text-xs font-bold text-white">
+                {countdown.isExpired ? (
+                  <span className="text-slate-400">Registration Closed</span>
+                ) : (
+                  <span>
+                    {countdown.days}d : {countdown.hours.toString().padStart(2, '0')}h :{' '}
+                    {countdown.minutes.toString().padStart(2, '0')}m :{' '}
+                    {countdown.seconds.toString().padStart(2, '0')}s
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="font-mono text-xs font-bold text-white">
-              {countdown.isExpired ? (
-                <span className="text-slate-400">Registration Closed</span>
-              ) : (
-                <span>
-                  {countdown.days}d : {countdown.hours.toString().padStart(2, '0')}h :{' '}
-                  {countdown.minutes.toString().padStart(2, '0')}m :{' '}
-                  {countdown.seconds.toString().padStart(2, '0')}s
-                </span>
-              )}
-            </div>
+
+            {/* Framer Motion Standard Registration Timeline Progress Bar */}
+            {!countdown.isExpired && (
+              <div className="px-0.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+                  <span className="flex items-center gap-1 text-slate-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block" />
+                    Registration Window
+                  </span>
+                  <span className="font-mono text-[10px] text-cyan-300 font-medium">
+                    {progress.percentElapsed}% Elapsed
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-950 border border-white/5 overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${progress.percentElapsed}%` }}
+                    transition={{ duration: 0.8, ease: 'easeOut' }}
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-blue-500 to-cyan-400 relative"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 

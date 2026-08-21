@@ -93,6 +93,60 @@ export function getTimeRemaining(deadlineIso: string): {
   };
 }
 
+export function getRegistrationProgress(
+  deadlineIso: string,
+  startIso?: string
+): {
+  percentElapsed: number;
+  percentRemaining: number;
+  isUnder48Hours: boolean;
+  urgentProgress: number;
+  isExpired: boolean;
+} {
+  const deadline = new Date(deadlineIso).getTime();
+  const now = Date.now();
+  const totalMs = deadline - now;
+
+  if (isNaN(deadline) || totalMs <= 0) {
+    return {
+      percentElapsed: 100,
+      percentRemaining: 0,
+      isUnder48Hours: false,
+      urgentProgress: 100,
+      isExpired: true,
+    };
+  }
+
+  // Calculate start date (fallback to 14 days before deadline if not provided or in future)
+  let start = startIso ? new Date(startIso).getTime() : 0;
+  if (!start || isNaN(start) || start >= deadline) {
+    start = deadline - 14 * 24 * 60 * 60 * 1000;
+  }
+  if (start > now) {
+    start = now - 1000;
+  }
+
+  const totalDuration = deadline - start;
+  const elapsed = Math.max(0, now - start);
+  const percentElapsed = Math.min(100, Math.max(0, Math.round((elapsed / totalDuration) * 100)));
+  const percentRemaining = Math.max(0, 100 - percentElapsed);
+
+  const fortyEightHoursMs = 48 * 60 * 60 * 1000;
+  const isUnder48Hours = totalMs <= fortyEightHoursMs;
+  
+  // For urgent events (<48h), urgentProgress shows the urgency meter (0% at 48h remaining -> 100% at deadline)
+  const urgentElapsed = Math.max(0, fortyEightHoursMs - totalMs);
+  const urgentProgress = Math.min(100, Math.max(1, Math.round((urgentElapsed / fortyEightHoursMs) * 100)));
+
+  return {
+    percentElapsed,
+    percentRemaining,
+    isUnder48Hours,
+    urgentProgress,
+    isExpired: false,
+  };
+}
+
 export function triggerConfetti() {
   confetti({
     particleCount: 70,
