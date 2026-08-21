@@ -1,0 +1,594 @@
+import React, { useState } from 'react';
+import { 
+  X, 
+  ShieldCheck, 
+  MapPin, 
+  Calendar, 
+  Clock, 
+  Trophy, 
+  Users, 
+  ExternalLink, 
+  Heart, 
+  Sparkles, 
+  Share2, 
+  Download, 
+  FileText, 
+  CheckCircle2, 
+  AlertCircle, 
+  Lightbulb, 
+  Code, 
+  Layers, 
+  Send,
+  Building,
+  Check
+} from 'lucide-react';
+import { Hackathon, AISummary } from '../types';
+import { formatCurrency, formatDate, formatDateTime, getTimeRemaining, triggerConfetti } from '../utils/formatters';
+
+interface EventDetailModalProps {
+  hackathon: Hackathon | null;
+  isOpen: boolean;
+  onClose: () => void;
+  isSaved: boolean;
+  onToggleSave: (id: string) => void;
+  onCreateTeamForEvent: (hackathon: Hackathon) => void;
+}
+
+interface PitchIdea {
+  title: string;
+  tagline: string;
+  problem: string;
+  solution: string;
+  stack: string[];
+  pitchHook: string;
+}
+
+export const EventDetailModal: React.FC<EventDetailModalProps> = ({
+  hackathon,
+  isOpen,
+  onClose,
+  isSaved,
+  onToggleSave,
+  onCreateTeamForEvent,
+}) => {
+  if (!isOpen || !hackathon) return null;
+
+  const [activeTab, setActiveTab] = useState<'overview' | 'aiSummary' | 'prizes' | 'schedule' | 'rules' | 'pitchHelper'>('overview');
+  const [copied, setCopied] = useState(false);
+  const [pitchIdeas, setPitchIdeas] = useState<PitchIdea[]>([]);
+  const [isGeneratingPitch, setIsGeneratingPitch] = useState(false);
+  const [customPitchTheme, setCustomPitchTheme] = useState('');
+
+  const countdown = getTimeRemaining(hackathon.registrationDeadline);
+
+  const handleShare = () => {
+    navigator.clipboard.writeText(hackathon.registrationUrl || window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadCalendar = () => {
+    window.location.href = `/api/calendar/${hackathon.id}`;
+  };
+
+  const handleGeneratePitchIdeas = async () => {
+    setIsGeneratingPitch(true);
+    try {
+      const res = await fetch('/api/ai/pitch-helper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hackathonId: hackathon.id,
+          userSkills: hackathon.technologies,
+          problemTheme: customPitchTheme || 'High prize winning prototype',
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.ideas) {
+        setPitchIdeas(data.ideas);
+        triggerConfetti();
+      }
+    } catch (err) {
+      console.error('Error generating pitch ideas:', err);
+    } finally {
+      setIsGeneratingPitch(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
+      
+      {/* Modal Container */}
+      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-slate-900 border border-white/15 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        
+        {/* Top Header & Close button */}
+        <div className="relative p-6 sm:p-8 bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border-b border-white/10">
+          
+          <button
+            id="close-event-modal-btn"
+            onClick={onClose}
+            className="absolute top-5 right-5 p-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex items-start gap-4 sm:gap-6">
+            <img
+              src={hackathon.logo}
+              alt={hackathon.title}
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-white/15 shadow-xl shrink-0 bg-slate-800"
+              referrerPolicy="no-referrer"
+            />
+            <div className="min-w-0 flex-1 pr-8">
+              
+              {/* Badges */}
+              <div className="flex items-center gap-2 flex-wrap mb-2">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  {hackathon.organizerType}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                  {hackathon.mode}
+                </span>
+                {hackathon.verified === 'Verified' && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    Verified Official Source
+                  </span>
+                )}
+              </div>
+
+              {/* Title & Organizer */}
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight">
+                {hackathon.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1 font-medium flex items-center gap-1.5">
+                <Building className="w-4 h-4 text-cyan-400" />
+                <span>Organized by {hackathon.organizer}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Quick Action Buttons Row */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
+            
+            {/* Countdown Badge */}
+            <div className="flex items-center gap-2 text-xs font-mono px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/10 text-cyan-300">
+              <Clock className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+              <span>
+                {countdown.isExpired
+                  ? 'Registration Closed'
+                  : `Closing in: ${countdown.days}d ${countdown.hours}h ${countdown.minutes}m`}
+              </span>
+            </div>
+
+            {/* Action Bar */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                id="modal-save-btn"
+                onClick={() => {
+                  onToggleSave(hackathon.id);
+                  if (!isSaved) triggerConfetti();
+                }}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all border ${
+                  isSaved
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                    : 'bg-white/5 text-slate-300 hover:text-white border-white/10 hover:bg-white/10'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-rose-400 text-rose-400' : ''}`} />
+                <span>{isSaved ? 'Saved' : 'Save'}</span>
+              </button>
+
+              <button
+                id="modal-calendar-btn"
+                onClick={handleDownloadCalendar}
+                title="Download .ics for Google Calendar"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-blue-400" />
+                <span>Add to Calendar</span>
+              </button>
+
+              <button
+                id="modal-share-btn"
+                onClick={handleShare}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-colors"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Link Copied!' : 'Share'}</span>
+              </button>
+
+              <button
+                id="modal-create-team-btn"
+                onClick={() => {
+                  onClose();
+                  onCreateTeamForEvent(hackathon);
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition-all"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Find/Create Team</span>
+              </button>
+
+              <a
+                id="modal-register-external-btn"
+                href={hackathon.registrationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-blue-600/30 hover:shadow-cyan-500/40"
+              >
+                <span>Register on Official Portal</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Navigation Tabs */}
+        <div className="flex items-center gap-1 px-6 pt-3 border-b border-white/10 bg-slate-950/60 overflow-x-auto">
+          {[
+            { id: 'overview', label: 'Overview', icon: FileText },
+            { id: 'aiSummary', label: 'AI Executive Summary', icon: Sparkles, highlight: true },
+            { id: 'prizes', label: 'Prizes & Perks', icon: Trophy },
+            { id: 'schedule', label: 'Schedule & Timeline', icon: Calendar },
+            { id: 'rules', label: 'Rules & Eligibility', icon: CheckCircle2 },
+            { id: 'pitchHelper', label: 'AI Idea & Pitch Helper', icon: Lightbulb, highlight: true },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`flex items-center gap-2 px-3.5 py-2.5 border-b-2 text-xs font-semibold whitespace-nowrap transition-all ${
+                  isActive
+                    ? tab.highlight
+                      ? 'border-cyan-400 text-cyan-300 bg-cyan-500/10'
+                      : 'border-indigo-400 text-indigo-300 bg-indigo-500/10'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${tab.highlight ? 'text-cyan-400' : ''}`} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Modal Body Content */}
+        <div className="p-6 sm:p-8 overflow-y-auto space-y-6 flex-1 text-slate-200 text-sm">
+          
+          {/* TAB 1: OVERVIEW */}
+          {activeTab === 'overview' && (
+            <div className="space-y-6 animate-in fade-in duration-150">
+              
+              {/* Key Stats Bar */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-white/5">
+                  <p className="text-[11px] text-slate-400 font-medium">Prize Pool</p>
+                  <p className="text-base font-bold text-amber-300 mt-0.5">
+                    {formatCurrency(hackathon.prizePool, hackathon.currency)}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-white/5">
+                  <p className="text-[11px] text-slate-400 font-medium">Location</p>
+                  <p className="text-base font-bold text-white mt-0.5 truncate">{hackathon.city}</p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-white/5">
+                  <p className="text-[11px] text-slate-400 font-medium">Team Size</p>
+                  <p className="text-base font-bold text-white mt-0.5">
+                    {hackathon.teamMin}-{hackathon.teamMax} Members
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-white/5">
+                  <p className="text-[11px] text-slate-400 font-medium">Eligibility</p>
+                  <p className="text-base font-bold text-white mt-0.5 truncate">{hackathon.eligibility}</p>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-2">About The Event</h3>
+                <p className="text-slate-300 text-sm leading-relaxed whitespace-pre-line">
+                  {hackathon.description}
+                </p>
+              </div>
+
+              {/* Technologies & Categories */}
+              <div>
+                <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-2">Technologies & Tracks</h3>
+                <div className="flex items-center flex-wrap gap-2">
+                  {hackathon.technologies.map((tech) => (
+                    <span
+                      key={tech}
+                      className="px-3 py-1 rounded-xl bg-indigo-500/15 text-indigo-200 border border-indigo-500/30 text-xs font-semibold"
+                    >
+                      {tech}
+                    </span>
+                  ))}
+                  {hackathon.categories.map((cat) => (
+                    <span
+                      key={cat}
+                      className="px-3 py-1 rounded-xl bg-purple-500/15 text-purple-200 border border-purple-500/30 text-xs font-semibold"
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Location & Map Address */}
+              <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10 flex items-start gap-3">
+                <MapPin className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Venue Location</h4>
+                  <p className="text-xs text-slate-300 mt-0.5">{hackathon.location}</p>
+                  {hackathon.mode === 'Offline' && (
+                    <p className="text-[11px] text-cyan-400 mt-1">
+                      Coordinates: {hackathon.latitude}, {hackathon.longitude} • In-person physical venue
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Verification & Source Integrity */}
+              <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-500/20 flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="text-xs">
+                  <h4 className="font-bold text-emerald-300 uppercase tracking-wider">Official Verification Notice</h4>
+                  <p className="text-slate-300 mt-0.5">
+                    {hackathon.verificationNotes || 'Verified through official API feed and validated host credentials.'}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Source: <span className="text-slate-200 font-semibold">{hackathon.source}</span> • Last synchronized: {formatDateTime(hackathon.verificationDate)}
+                  </p>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* TAB 2: AI EXECUTIVE SUMMARY */}
+          {activeTab === 'aiSummary' && (
+            <div className="space-y-5 animate-in fade-in duration-150">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/40 via-indigo-950/40 to-slate-950 border border-cyan-500/30 flex items-start gap-3">
+                <Sparkles className="w-6 h-6 text-cyan-400 shrink-0 mt-0.5 animate-pulse" />
+                <div>
+                  <h3 className="text-sm font-bold text-white">AI Gemini Fast-Digest</h3>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Synthesized from official event guidelines, judging criteria, and problem rubrics.
+                  </p>
+                </div>
+              </div>
+
+              {hackathon.aiSummary ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10">
+                    <h4 className="text-xs font-bold text-cyan-300 uppercase tracking-wider mb-1">What You Build</h4>
+                    <p className="text-xs text-slate-200 leading-relaxed">{hackathon.aiSummary.whatYouBuild}</p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10">
+                    <h4 className="text-xs font-bold text-blue-300 uppercase tracking-wider mb-1">Who Can Participate</h4>
+                    <p className="text-xs text-slate-200 leading-relaxed">{hackathon.aiSummary.whoCanParticipate}</p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10">
+                    <h4 className="text-xs font-bold text-emerald-300 uppercase tracking-wider mb-1">Top Skills Needed</h4>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {hackathon.aiSummary.skillsNeeded.map((skill, i) => (
+                        <span key={i} className="px-2.5 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-300 text-[11px] border border-emerald-500/20 font-medium">
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10">
+                    <h4 className="text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">Highlight Prize & Perks</h4>
+                    <p className="text-xs text-slate-200 leading-relaxed">{hackathon.aiSummary.highlightPrize}</p>
+                  </div>
+
+                  <div className="md:col-span-2 p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/25">
+                    <h4 className="text-xs font-bold text-indigo-300 uppercase tracking-wider mb-1">Mentor Pro-Tip</h4>
+                    <p className="text-xs text-slate-200 leading-relaxed">{hackathon.aiSummary.quickTips}</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-6 text-center text-slate-400 text-xs">
+                  AI summary will automatically generate upon request.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: PRIZES & PERKS */}
+          {activeTab === 'prizes' && (
+            <div className="space-y-5 animate-in fade-in duration-150">
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-950/30 via-yellow-950/20 to-slate-950 border border-amber-500/30 text-center">
+                <p className="text-xs text-amber-300 uppercase tracking-wider font-semibold">Total Prize Pool</p>
+                <p className="text-3xl font-black text-white mt-1">
+                  {formatCurrency(hackathon.prizePool, hackathon.currency)}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">Plus incubator access, cloud credits, hardware accelerators & fast-track hiring.</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {hackathon.prizeBreakdown.map((prize, idx) => (
+                  <div key={idx} className="p-4 rounded-2xl bg-slate-950/80 border border-white/10 flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black shrink-0">
+                      #{idx + 1}
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="text-xs font-bold text-white">{prize.position}</h4>
+                      <p className="text-base font-extrabold text-amber-300 mt-0.5">{prize.amount}</p>
+                      {prize.perks && (
+                        <p className="text-xs text-slate-400 mt-1 font-medium">🎁 {prize.perks}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: SCHEDULE & TIMELINE */}
+          {activeTab === 'schedule' && (
+            <div className="space-y-4 animate-in fade-in duration-150">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-2">Event Schedule & Milestones</h3>
+              <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-indigo-500/30">
+                {hackathon.schedule.map((item, idx) => (
+                  <div key={idx} className="relative">
+                    <div className="absolute -left-6 top-1 w-4 h-4 rounded-full bg-slate-900 border-2 border-cyan-400" />
+                    <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-white/10">
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="font-bold text-cyan-300">{item.time}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-slate-400 uppercase font-semibold">
+                          {item.type}
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-bold text-white">{item.title}</h4>
+                      <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">{item.description}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: RULES & ELIGIBILITY */}
+          {activeTab === 'rules' && (
+            <div className="space-y-5 animate-in fade-in duration-150">
+              <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-2">Eligibility Criteria</h4>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Open for <strong className="text-cyan-300">{hackathon.eligibility}</strong>. Teams must consist of minimum {hackathon.teamMin} and maximum {hackathon.teamMax} members.
+                </p>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3">Competition Rules</h4>
+                <div className="space-y-2.5">
+                  {hackathon.rules.map((rule, idx) => (
+                    <div key={idx} className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/60 border border-white/5 text-xs text-slate-300">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{rule}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: AI IDEA & PITCH HELPER */}
+          {activeTab === 'pitchHelper' && (
+            <div className="space-y-5 animate-in fade-in duration-150">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/40 via-purple-950/30 to-slate-950 border border-indigo-500/30">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-cyan-400" />
+                      AI Project Brainstormer & Pitch Coach
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-1">
+                      Gemini analyzes this hackathon's exact problem themes, judging criteria, and tech stack to architect winning project ideas.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-col sm:flex-row items-stretch gap-2">
+                  <input
+                    type="text"
+                    value={customPitchTheme}
+                    onChange={(e) => setCustomPitchTheme(e.target.value)}
+                    placeholder="Specific theme (e.g., 'Autonomous Multimodal Agents', 'Offline Health')"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    id="generate-pitch-ideas-btn"
+                    onClick={handleGeneratePitchIdeas}
+                    disabled={isGeneratingPitch}
+                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  >
+                    {isGeneratingPitch ? (
+                      <>
+                        <Sparkles className="w-4 h-4 animate-spin text-white" />
+                        <span>Architecting Concepts...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 text-white" />
+                        <span>Brainstorm Ideas</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Render Pitch Ideas */}
+              {pitchIdeas.length > 0 ? (
+                <div className="space-y-4">
+                  {pitchIdeas.map((idea, idx) => (
+                    <div key={idx} className="p-4 rounded-2xl bg-slate-950/80 border border-white/10 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-bold text-cyan-300">{idea.title}</h4>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 font-semibold">
+                          High Scoring Idea #{idx + 1}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 italic">"{idea.tagline}"</p>
+                      <div className="text-xs text-slate-300 space-y-1">
+                        <p><strong className="text-rose-300">Problem:</strong> {idea.problem}</p>
+                        <p><strong className="text-emerald-300">Solution:</strong> {idea.solution}</p>
+                        <p><strong className="text-amber-300">Elevator Pitch Hook:</strong> "{idea.pitchHook}"</p>
+                      </div>
+                      <div className="pt-2 flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] text-slate-400">Suggested Stack:</span>
+                        {idea.stack.map((s, i) => (
+                          <span key={i} className="px-2 py-0.5 rounded-md bg-white/5 text-[10px] text-slate-300 border border-white/5">
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 text-center text-slate-400 text-xs border border-dashed border-white/10 rounded-2xl">
+                  Click <strong>"Brainstorm Ideas"</strong> above to generate 3 tailor-made, winning hackathon concepts!
+                </div>
+              )}
+            </div>
+          )}
+
+        </div>
+
+        {/* Modal Sticky Bottom Registration Bar */}
+        <div className="p-4 sm:px-8 bg-slate-950 border-t border-white/10 flex items-center justify-between gap-4">
+          <div className="text-xs text-slate-400 hidden sm:block">
+            Verified External URL: <span className="text-slate-200 font-mono">{hackathon.registrationUrl}</span>
+          </div>
+          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white text-xs font-semibold"
+            >
+              Close
+            </button>
+            <a
+              id="sticky-footer-register-btn"
+              href={hackathon.registrationUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 px-6 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30"
+            >
+              <span>Register Now</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+};

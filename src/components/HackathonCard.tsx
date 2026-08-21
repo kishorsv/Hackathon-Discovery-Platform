@@ -1,0 +1,280 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  ShieldCheck, 
+  MapPin, 
+  Clock, 
+  Trophy, 
+  Users, 
+  Calendar, 
+  ExternalLink, 
+  Heart, 
+  ArrowRight, 
+  Sparkles, 
+  Building2, 
+  AlertCircle,
+  Share2,
+  Check
+} from 'lucide-react';
+import { Hackathon } from '../types';
+import { formatCurrency, formatDate, getTimeRemaining, triggerConfetti } from '../utils/formatters';
+
+interface HackathonCardProps {
+  hackathon: Hackathon;
+  isSaved: boolean;
+  onToggleSave: (id: string) => void;
+  onViewDetails: (hackathon: Hackathon) => void;
+  onFilterByTech?: (tech: string) => void;
+}
+
+export const HackathonCard: React.FC<HackathonCardProps> = ({
+  hackathon,
+  isSaved,
+  onToggleSave,
+  onViewDetails,
+  onFilterByTech,
+}) => {
+  const [countdown, setCountdown] = useState(getTimeRemaining(hackathon.registrationDeadline));
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hackathon.registrationDeadline]);
+
+  const handleShare = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(hackathon.registrationUrl || window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleSaveClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onToggleSave(hackathon.id);
+    if (!isSaved) {
+      triggerConfetti();
+    }
+  };
+
+  const getOrganizerBadgeColor = (type: string) => {
+    switch (type) {
+      case 'Government':
+        return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+      case 'Company':
+        return 'bg-blue-500/15 text-blue-300 border-blue-500/30';
+      case 'University':
+      case 'College':
+        return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+      case 'Community':
+        return 'bg-purple-500/15 text-purple-300 border-purple-500/30';
+      default:
+        return 'bg-slate-500/15 text-slate-300 border-slate-500/30';
+    }
+  };
+
+  return (
+    <div
+      id={`hackathon-card-${hackathon.id}`}
+      onClick={() => onViewDetails(hackathon)}
+      className="group relative flex flex-col justify-between rounded-2xl bg-slate-900/80 border border-white/10 hover:border-indigo-500/50 p-5 backdrop-blur-xl shadow-lg hover:shadow-indigo-500/15 transition-all duration-300 hover:-translate-y-1.5 cursor-pointer overflow-hidden"
+    >
+      {/* Subtle top gradient accent glow */}
+      <div
+        className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r ${
+          hackathon.featured
+            ? 'from-cyan-400 via-indigo-500 to-blue-500'
+            : 'from-slate-700 via-slate-600 to-slate-700 group-hover:from-indigo-500 group-hover:to-cyan-400'
+        } transition-all duration-500`}
+      />
+
+      <div>
+        {/* Top Meta Row: Organizer, Verified Badge, Save & Share */}
+        <div className="flex items-start justify-between gap-3 mb-3.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getOrganizerBadgeColor(
+                hackathon.organizerType
+              )} flex items-center gap-1`}
+            >
+              <Building2 className="w-3 h-3" />
+              {hackathon.organizerType}
+            </span>
+
+            {hackathon.verified === 'Verified' && (
+              <span
+                title="Verified directly from official organizer portal"
+                className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1"
+              >
+                <ShieldCheck className="w-3 h-3 text-emerald-400" />
+                Verified
+              </span>
+            )}
+
+            {hackathon.trending && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-rose-400" />
+                Trending
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              id={`share-btn-${hackathon.id}`}
+              onClick={handleShare}
+              title="Share event link"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
+            </button>
+
+            <button
+              id={`save-btn-${hackathon.id}`}
+              onClick={handleSaveClick}
+              title={isSaved ? 'Remove from saved' : 'Save to bookmarks'}
+              className={`p-1.5 rounded-lg transition-all ${
+                isSaved
+                  ? 'text-rose-400 bg-rose-500/15 border border-rose-500/30 scale-105'
+                  : 'text-slate-400 hover:text-rose-400 hover:bg-white/10'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${isSaved ? 'fill-rose-400' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Title & Organizer Info */}
+        <div className="flex items-start gap-3.5 mb-3">
+          <img
+            src={hackathon.logo}
+            alt={hackathon.title}
+            className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0 group-hover:scale-105 transition-transform duration-300 shadow-md bg-slate-800"
+            referrerPolicy="no-referrer"
+          />
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition-colors line-clamp-1 leading-snug">
+              {hackathon.title}
+            </h3>
+            <p className="text-xs text-slate-400 truncate mt-0.5 font-medium">{hackathon.organizer}</p>
+          </div>
+        </div>
+
+        {/* Tagline */}
+        <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed mb-4 font-normal">
+          {hackathon.tagline || hackathon.description}
+        </p>
+
+        {/* Key Attributes Grid (Location, Date, Prize, Team) */}
+        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-white/5 text-xs mb-4">
+          
+          {/* Location & Distance */}
+          <div className="flex items-center gap-2 text-slate-300 truncate">
+            <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <div className="truncate">
+              <span className="truncate block font-medium">
+                {hackathon.mode === 'Online' ? 'Online / Virtual' : hackathon.city}
+              </span>
+              {hackathon.distanceKm !== undefined && hackathon.distanceKm > 0 && (
+                <span className="text-[10px] text-cyan-400 font-semibold">{hackathon.distanceKm} km away</span>
+              )}
+            </div>
+          </div>
+
+          {/* Prize Pool */}
+          <div className="flex items-center gap-2 text-amber-300 truncate font-semibold">
+            <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">{formatCurrency(hackathon.prizePool, hackathon.currency)} Prize</span>
+          </div>
+
+          {/* Event Start Date */}
+          <div className="flex items-center gap-2 text-slate-300 truncate">
+            <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span className="truncate">{formatDate(hackathon.startDate)}</span>
+          </div>
+
+          {/* Team Size */}
+          <div className="flex items-center gap-2 text-slate-300 truncate">
+            <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">
+              {hackathon.teamMin === hackathon.teamMax
+                ? `${hackathon.teamMin} Members`
+                : `${hackathon.teamMin}-${hackathon.teamMax} Members`}
+            </span>
+          </div>
+        </div>
+
+        {/* Live Registration Countdown Pill */}
+        <div
+          className={`px-3 py-1.5 rounded-xl border text-xs flex items-center justify-between gap-2 mb-4 font-medium ${
+            countdown.isExpired
+              ? 'bg-slate-800/60 text-slate-400 border-slate-700'
+              : countdown.isUrgent
+              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
+              : 'bg-indigo-950/40 text-indigo-300 border-indigo-500/25'
+          }`}
+        >
+          <div className="flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="text-[11px]">Deadline:</span>
+          </div>
+          <div className="font-mono text-xs font-bold text-white">
+            {countdown.isExpired ? (
+              <span className="text-slate-400">Registration Closed</span>
+            ) : (
+              <span>
+                {countdown.days}d : {countdown.hours.toString().padStart(2, '0')}h :{' '}
+                {countdown.minutes.toString().padStart(2, '0')}m :{' '}
+                {countdown.seconds.toString().padStart(2, '0')}s
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Technology tags */}
+        <div className="flex items-center flex-wrap gap-1.5 mb-4">
+          {hackathon.technologies.slice(0, 3).map((tech) => (
+            <button
+              key={tech}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onFilterByTech) onFilterByTech(tech);
+              }}
+              className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 text-[10px] font-medium text-slate-300 hover:text-cyan-300 border border-white/5 transition-colors"
+            >
+              {tech}
+            </button>
+          ))}
+          {hackathon.technologies.length > 3 && (
+            <span className="text-[10px] text-slate-400">+{hackathon.technologies.length - 3} more</span>
+          )}
+        </div>
+      </div>
+
+      {/* Action Buttons: View Details & Register Now */}
+      <div className="pt-3 border-t border-white/10 flex items-center gap-2">
+        <button
+          id={`view-details-btn-${hackathon.id}`}
+          onClick={() => onViewDetails(hackathon)}
+          className="flex-1 py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 hover:text-white border border-white/10 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
+        >
+          <span>View Details</span>
+          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+        </button>
+
+        <a
+          id={`register-now-btn-${hackathon.id}`}
+          href={hackathon.registrationUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md shadow-blue-600/20 hover:shadow-cyan-500/30"
+        >
+          <span>Register</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </div>
+    </div>
+  );
+};
