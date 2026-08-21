@@ -51,7 +51,7 @@ export const INITIAL_HACKATHONS: Hackathon[] = [
     startDate: '2026-09-12T09:00:00Z',
     endDate: '2026-09-14T18:00:00Z',
     registrationStart: '2026-08-01T00:00:00Z',
-    registrationDeadline: '2026-09-05T23:59:59Z',
+    registrationDeadline: new Date(Date.now() + 31 * 60 * 60 * 1000 + 45 * 60 * 1000).toISOString(),
     prizePool: 1500000,
     currency: '₹',
     prizeBreakdown: [
@@ -182,7 +182,7 @@ export const INITIAL_HACKATHONS: Hackathon[] = [
     startDate: '2026-09-19T09:00:00Z',
     endDate: '2026-09-20T20:00:00Z',
     registrationStart: '2026-08-05T00:00:00Z',
-    registrationDeadline: '2026-09-12T23:59:59Z',
+    registrationDeadline: new Date(Date.now() + 14 * 60 * 60 * 1000 + 20 * 60 * 1000).toISOString(),
     prizePool: 400000,
     currency: '₹',
     prizeBreakdown: [

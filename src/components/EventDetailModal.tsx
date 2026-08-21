@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   ShieldCheck, 
@@ -20,7 +20,8 @@ import {
   Layers, 
   Send,
   Building,
-  Check
+  Check,
+  Flame
 } from 'lucide-react';
 import { Hackathon, AISummary } from '../types';
 import { formatCurrency, formatDate, formatDateTime, getTimeRemaining, triggerConfetti } from '../utils/formatters';
@@ -58,8 +59,17 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   const [pitchIdeas, setPitchIdeas] = useState<PitchIdea[]>([]);
   const [isGeneratingPitch, setIsGeneratingPitch] = useState(false);
   const [customPitchTheme, setCustomPitchTheme] = useState('');
+  const [countdown, setCountdown] = useState(getTimeRemaining(hackathon.registrationDeadline));
 
-  const countdown = getTimeRemaining(hackathon.registrationDeadline);
+  useEffect(() => {
+    setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+    const timer = setInterval(() => {
+      setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hackathon.registrationDeadline]);
+
+  const isUrgent = countdown.isUnder48Hours && !countdown.isExpired;
 
   const handleShare = () => {
     navigator.clipboard.writeText(hackathon.registrationUrl || window.location.href);
@@ -152,12 +162,30 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
             
             {/* Countdown Badge */}
-            <div className="flex items-center gap-2 text-xs font-mono px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/10 text-cyan-300">
-              <Clock className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-              <span>
+            <div
+              className={`flex items-center gap-2 text-xs font-mono px-3 py-1.5 rounded-xl border ${
+                countdown.isExpired
+                  ? 'bg-slate-900 text-slate-500 border-white/5'
+                  : isUrgent
+                  ? 'bg-gradient-to-r from-amber-500/20 via-rose-500/20 to-amber-500/20 text-amber-300 border-amber-500/50 shadow-md shadow-amber-500/10 animate-pulse'
+                  : 'bg-slate-950/80 border-white/10 text-cyan-300'
+              }`}
+            >
+              {isUrgent ? (
+                <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400 animate-bounce" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+              )}
+              <span className="font-bold">
                 {countdown.isExpired
                   ? 'Registration Closed'
-                  : `Closing in: ${countdown.days}d ${countdown.hours}h ${countdown.minutes}m`}
+                  : isUrgent
+                  ? `⚡ CLOSES IN: ${countdown.days > 0 ? `${countdown.days}d ` : ''}${countdown.hours
+                      .toString()
+                      .padStart(2, '0')}h : ${countdown.minutes.toString().padStart(2, '0')}m : ${countdown.seconds
+                      .toString()
+                      .padStart(2, '0')}s`
+                  : `Deadline: ${countdown.days}d ${countdown.hours}h ${countdown.minutes}m`}
               </span>
             </div>
 
