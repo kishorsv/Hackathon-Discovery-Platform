@@ -22,17 +22,20 @@ import {
   Send,
   Building,
   Check,
-  Flame
+  Flame,
+  BookOpen
 } from 'lucide-react';
 import { Hackathon, AISummary } from '../types';
 import { MiniMapPreview } from './MiniMapPreview';
+import { PrizePoolBreakdown } from './PrizePoolBreakdown';
 import { 
   formatCurrency, 
   formatDate, 
   formatDateTime, 
   getTimeRemaining, 
   triggerConfetti, 
-  exportHackathonToIcs 
+  exportHackathonToIcs,
+  calculateReadingTime
 } from '../utils/formatters';
 
 interface EventDetailModalProps {
@@ -92,6 +95,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   }, [isOpen, onClose]);
 
   const isUrgent = countdown.isUnder48Hours && !countdown.isExpired;
+  const readingStats = calculateReadingTime(hackathon?.description, 200);
 
   const handleShare = () => {
     if (!hackathon) return;
@@ -194,6 +198,14 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                     Verified Official Source
                   </span>
                 )}
+                <span 
+                  id="modal-header-reading-time"
+                  className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 flex items-center gap-1"
+                  title={`Estimated reading time: ${readingStats.displayText} (${readingStats.wordCount} words at 200 WPM)`}
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>{readingStats.displayText}</span>
+                </span>
               </div>
 
               {/* Title & Organizer */}
@@ -378,7 +390,19 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
               {/* Description */}
               <div>
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-2">About The Event</h3>
+                <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-white uppercase tracking-wider">About The Event</h3>
+                  <div 
+                    id="event-description-reading-time"
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950/80 border border-white/10 text-slate-300 text-xs font-medium"
+                    title={`Calculated using word count (${readingStats.wordCount} words) ÷ 200 words/min`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>{readingStats.displayText}</span>
+                    <span className="text-slate-500">•</span>
+                    <span className="text-slate-400 text-[11px]">{readingStats.wordCount} words</span>
+                  </div>
+                </div>
                 <p className="text-slate-300 text-sm leading-relaxed whitespace-pre-line">
                   {hackathon.description}
                 </p>
@@ -406,6 +430,15 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Prize Pool Breakdown Preview */}
+              {(hackathon.prizePool > 0 || (hackathon.prizeBreakdown && hackathon.prizeBreakdown.length > 0)) && (
+                <PrizePoolBreakdown 
+                  hackathon={hackathon} 
+                  variant="compact" 
+                  onViewAllPrizes={() => setActiveTab('prizes')} 
+                />
+              )}
 
               {/* Location & Mini Map Preview */}
               <MiniMapPreview hackathon={hackathon} />
@@ -484,30 +517,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           {/* TAB 3: PRIZES & PERKS */}
           {activeTab === 'prizes' && (
             <div className="space-y-5 animate-in fade-in duration-150">
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-950/30 via-yellow-950/20 to-slate-950 border border-amber-500/30 text-center">
-                <p className="text-xs text-amber-300 uppercase tracking-wider font-semibold">Total Prize Pool</p>
-                <p className="text-3xl font-black text-white mt-1">
-                  {formatCurrency(hackathon.prizePool, hackathon.currency)}
-                </p>
-                <p className="text-xs text-slate-400 mt-1">Plus incubator access, cloud credits, hardware accelerators & fast-track hiring.</p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {hackathon.prizeBreakdown.map((prize, idx) => (
-                  <div key={idx} className="p-4 rounded-2xl bg-slate-950/80 border border-white/10 flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black shrink-0">
-                      #{idx + 1}
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="text-xs font-bold text-white">{prize.position}</h4>
-                      <p className="text-base font-extrabold text-amber-300 mt-0.5">{prize.amount}</p>
-                      {prize.perks && (
-                        <p className="text-xs text-slate-400 mt-1 font-medium">🎁 {prize.perks}</p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <PrizePoolBreakdown hackathon={hackathon} variant="full" />
             </div>
           )}
 

@@ -13,6 +13,42 @@ export function formatCurrency(amount: number, currency: string = '₹'): string
   return `${currency}${amount.toLocaleString()}`;
 }
 
+/**
+ * Parses numeric value from a currency/amount string like '₹7,50,000', '$10,000', '50K', '1.5 Lakhs'
+ */
+export function parsePrizeAmount(amountStr: string | number | undefined | null): number {
+  if (typeof amountStr === 'number') return amountStr;
+  if (!amountStr) return 0;
+  
+  const str = String(amountStr).trim();
+  
+  // Check for Lakhs / Crores / K / M multipliers
+  const lakhMatch = str.match(/([\d.]+)\s*(?:lakh|lac|lakhs|lacs)/i);
+  if (lakhMatch) {
+    return parseFloat(lakhMatch[1]) * 100000;
+  }
+  
+  const croreMatch = str.match(/([\d.]+)\s*(?:cr|crore|crores)/i);
+  if (croreMatch) {
+    return parseFloat(croreMatch[1]) * 10000000;
+  }
+  
+  const kMatch = str.match(/([\d.]+)\s*k/i);
+  if (kMatch) {
+    return parseFloat(kMatch[1]) * 1000;
+  }
+  
+  const mMatch = str.match(/([\d.]+)\s*m/i);
+  if (mMatch) {
+    return parseFloat(mMatch[1]) * 1000000;
+  }
+
+  // Strip all non-numeric characters except decimals
+  const cleaned = str.replace(/[^\d.]/g, '');
+  const parsed = parseFloat(cleaned);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
 export function formatDate(isoString: string): string {
   try {
     const d = new Date(isoString);
@@ -154,6 +190,44 @@ export function triggerConfetti() {
     origin: { y: 0.8 },
     colors: ['#06b6d4', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'],
   });
+}
+
+/**
+ * Calculates estimated reading time based on a standard 200 words per minute average reading speed.
+ */
+export function calculateReadingTime(text: string | undefined | null, wordsPerMinute: number = 200): {
+  minutes: number;
+  wordCount: number;
+  displayText: string;
+} {
+  if (!text || typeof text !== 'string') {
+    return {
+      minutes: 1,
+      wordCount: 0,
+      displayText: '1 min read',
+    };
+  }
+
+  // Count words by trimming and splitting across whitespace
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return {
+      minutes: 1,
+      wordCount: 0,
+      displayText: '1 min read',
+    };
+  }
+
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const wordCount = words.length;
+  const rawMinutes = wordCount / wordsPerMinute;
+  const minutes = Math.max(1, Math.ceil(rawMinutes));
+
+  return {
+    minutes,
+    wordCount,
+    displayText: `${minutes} min read`,
+  };
 }
 
 /**
