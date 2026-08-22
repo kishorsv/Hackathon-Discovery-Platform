@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, 
   ShieldCheck, 
@@ -60,33 +61,47 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   onToggleSave,
   onCreateTeamForEvent,
 }) => {
-  if (!isOpen || !hackathon) return null;
-
   const [activeTab, setActiveTab] = useState<'overview' | 'aiSummary' | 'prizes' | 'schedule' | 'rules' | 'pitchHelper'>('overview');
   const [copied, setCopied] = useState(false);
   const [exportedCalendar, setExportedCalendar] = useState(false);
   const [pitchIdeas, setPitchIdeas] = useState<PitchIdea[]>([]);
   const [isGeneratingPitch, setIsGeneratingPitch] = useState(false);
   const [customPitchTheme, setCustomPitchTheme] = useState('');
-  const [countdown, setCountdown] = useState(getTimeRemaining(hackathon.registrationDeadline));
+  const [countdown, setCountdown] = useState(() =>
+    hackathon ? getTimeRemaining(hackathon.registrationDeadline) : { days: 0, hours: 0, minutes: 0, seconds: 0, totalSeconds: 0, isExpired: false, isUnder48Hours: false }
+  );
 
   useEffect(() => {
+    if (!hackathon) return;
     setCountdown(getTimeRemaining(hackathon.registrationDeadline));
     const timer = setInterval(() => {
       setCountdown(getTimeRemaining(hackathon.registrationDeadline));
     }, 1000);
     return () => clearInterval(timer);
-  }, [hackathon.registrationDeadline]);
+  }, [hackathon?.registrationDeadline]);
+
+  // Handle ESC key to close
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const isUrgent = countdown.isUnder48Hours && !countdown.isExpired;
 
   const handleShare = () => {
+    if (!hackathon) return;
     navigator.clipboard.writeText(hackathon.registrationUrl || window.location.href);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleExportToCalendar = () => {
+    if (!hackathon) return;
     const success = exportHackathonToIcs(hackathon);
     if (success) {
       setExportedCalendar(true);
@@ -95,6 +110,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   };
 
   const handleGeneratePitchIdeas = async () => {
+    if (!hackathon) return;
     setIsGeneratingPitch(true);
     try {
       const res = await fetch('/api/ai/pitch-helper', {
@@ -119,25 +135,45 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
-      
-      {/* Modal Container */}
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-slate-900 border border-white/15 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        
-        {/* Top Header & Close button */}
-        <div className="relative p-6 sm:p-8 bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border-b border-white/10">
-          
-          <button
-            id="close-event-modal-btn"
-            onClick={onClose}
-            className="absolute top-5 right-5 p-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors"
+    <AnimatePresence>
+      {isOpen && hackathon && (
+        <motion.div
+          id="event-detail-modal-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-950/85 backdrop-blur-md overflow-y-auto"
+        >
+          {/* Modal Container */}
+          <motion.div
+            id="event-detail-modal-container"
+            initial={{ opacity: 0, scale: 0.93, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            transition={{
+              duration: 0.28,
+              ease: [0.16, 1, 0.3, 1],
+            }}
+            className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-slate-900 border border-white/15 shadow-2xl overflow-hidden"
           >
-            <X className="w-5 h-5" />
-          </button>
+            {/* Top Header & Close button */}
+            <div className="relative p-6 sm:p-8 bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border-b border-white/10">
+              
+              <button
+                id="close-event-modal-btn"
+                onClick={onClose}
+                className="absolute top-5 right-5 p-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
 
-          <div className="flex items-start gap-4 sm:gap-6">
-            <img
-              src={hackathon.logo}
+              <div className="flex items-start gap-4 sm:gap-6">
+                <img
+                  src={hackathon.logo}
               alt={hackathon.title}
               className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-white/15 shadow-xl shrink-0 bg-slate-800"
               referrerPolicy="no-referrer"
@@ -651,7 +687,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white text-xs font-semibold cursor-pointer"
             >
               Close
             </button>
@@ -660,7 +696,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
               href={hackathon.registrationUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 px-6 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30"
+              className="flex items-center gap-2 px-6 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30 cursor-pointer"
             >
               <span>Register Now</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -668,7 +704,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           </div>
         </div>
 
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+  )}
+</AnimatePresence>
   );
 };
