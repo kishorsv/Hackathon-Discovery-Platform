@@ -1,5 +1,5 @@
 {
-  "name": "DevPulse - Premium Hackathon Discovery Platform",
+  "name": "HACKFLOW — Premium Hackathon Discovery Engine",
   "description": "Discover upcoming hackathons, college competitions, government innovation challenges, and private corporate hackathons with smart AI matching, location search, team finder, and live deadlines.",
   "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

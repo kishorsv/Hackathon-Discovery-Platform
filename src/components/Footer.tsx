@@ -1,5 +1,5 @@
 import React from 'react';
-import { Radio, ShieldCheck, Heart, Sparkles, MapPin, ExternalLink, Github, Twitter, Linkedin } from 'lucide-react';
+import { Radio, ShieldCheck, Heart, Sparkles, MapPin, ExternalLink, Github, Twitter, Linkedin, Zap, Terminal, Layers } from 'lucide-react';
 
 interface FooterProps {
   onSelectCity: (city: string) => void;
@@ -13,22 +13,27 @@ export const Footer: React.FC<FooterProps> = ({
   onNavigateTab,
 }) => {
   return (
-    <footer className="w-full bg-slate-950 border-t border-white/10 text-slate-400 text-xs mt-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-10">
+    <footer className="w-full bg-[#030306] border-t border-white/10 text-slate-400 text-xs mt-20 relative overflow-hidden">
+      {/* Background ambient lighting */}
+      <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-32 bg-cyan-600/10 blur-[120px] pointer-events-none rounded-full" />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
           
           {/* Brand Col */}
-          <div className="space-y-3 md:col-span-1">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 to-cyan-400 flex items-center justify-center text-white">
-                <Radio className="w-4 h-4" />
+          <div className="space-y-4 md:col-span-1">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-400 flex items-center justify-center text-white shadow-lg shadow-cyan-500/25">
+                <Terminal className="w-4 h-4" />
               </div>
-              <span className="text-base font-bold text-white tracking-tight">DevPulse</span>
+              <span className="text-lg font-black tracking-tight text-white font-mono">
+                HACK<span className="text-cyan-400">FLOW</span>
+              </span>
             </div>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              India and global premier verified hackathon discovery platform. Track real-time registration deadlines, prizes, problem tracks, and find team collaborators.
+            <p className="text-slate-400 text-xs leading-relaxed font-normal">
+              The premier intelligence engine for discovering hackathons, collegiate challenges, innovation grants, and forming winning development teams.
             </p>
-            <div className="flex items-center gap-2 pt-1 text-emerald-400 text-[11px] font-semibold">
+            <div className="flex items-center gap-2 pt-1 text-emerald-400 text-[11px] font-bold">
               <ShieldCheck className="w-4 h-4" />
               <span>100% Verified Official Registration Portals</span>
             </div>
@@ -36,19 +41,22 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Quick Hub Cities */}
           <div>
-            <h4 className="font-bold text-white uppercase tracking-wider text-[11px] mb-3">Popular Hubs</h4>
-            <ul className="space-y-2 text-xs">
+            <h4 className="font-bold text-white uppercase tracking-wider text-[11px] mb-4 flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-cyan-400" />
+              Popular Hubs
+            </h4>
+            <ul className="space-y-2.5 text-xs">
               {['Bengaluru', 'Mysuru', 'Mumbai', 'Delhi', 'Hyderabad', 'Online'].map((city) => (
                 <li key={city}>
                   <button
                     onClick={() => {
                       onSelectCity(city);
                       onNavigateTab('discover');
-                      window.scrollTo({ top: 400, behavior: 'smooth' });
+                      window.scrollTo({ top: 380, behavior: 'smooth' });
                     }}
-                    className="hover:text-cyan-300 transition-colors flex items-center gap-1.5"
+                    className="text-slate-400 hover:text-cyan-300 transition-colors flex items-center gap-1.5 group cursor-pointer"
                   >
-                    <MapPin className="w-3 h-3 text-cyan-500" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-600 group-hover:bg-cyan-400 transition-colors" />
                     <span>Hackathons in {city}</span>
                   </button>
                 </li>
@@ -58,56 +66,63 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Platform Sections */}
           <div>
-            <h4 className="font-bold text-white uppercase tracking-wider text-[11px] mb-3">Platform Navigation</h4>
-            <ul className="space-y-2 text-xs">
+            <h4 className="font-bold text-white uppercase tracking-wider text-[11px] mb-4 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-cyan-400" />
+              Platform Navigation
+            </h4>
+            <ul className="space-y-2.5 text-xs">
               <li>
-                <button onClick={() => onNavigateTab('discover')} className="hover:text-white transition-colors">
+                <button onClick={() => onNavigateTab('discover')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">
                   Discover All Events
                 </button>
               </li>
               <li>
-                <button onClick={onOpenAIMatcher} className="text-cyan-300 hover:text-cyan-200 transition-colors flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-cyan-400" />
+                <button onClick={onOpenAIMatcher} className="text-cyan-300 hover:text-cyan-200 transition-colors flex items-center gap-1.5 cursor-pointer font-semibold">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                   AI Hackathon Matcher
                 </button>
               </li>
               <li>
-                <button onClick={() => onNavigateTab('teams')} className="hover:text-white transition-colors">
+                <button onClick={() => onNavigateTab('teams')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">
                   Team Finder Network
                 </button>
               </li>
               <li>
-                <button onClick={() => onNavigateTab('dashboard')} className="hover:text-white transition-colors">
+                <button onClick={() => onNavigateTab('dashboard')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">
                   Deadline Tracker & Bookmarks
                 </button>
               </li>
               <li>
-                <button onClick={() => onNavigateTab('admin')} className="hover:text-white transition-colors">
+                <button onClick={() => onNavigateTab('admin')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">
                   Organizer Verification Hub
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Ingestion Partners & Disclaimer */}
+          {/* Ingestion Partners & Sources */}
           <div>
-            <h4 className="font-bold text-white uppercase tracking-wider text-[11px] mb-3">Ingested Direct Sources</h4>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              Curating official events from Devfolio, Unstop, MLH, SIH, Kaggle, IIT Bombay, IISc Bengaluru, and Google Cloud Developer communities.
+            <h4 className="font-bold text-white uppercase tracking-wider text-[11px] mb-4 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-cyan-400" />
+              Ingested Direct Sources
+            </h4>
+            <p className="text-slate-400 text-xs leading-relaxed mb-3">
+              Curating official events from Devfolio, Unstop, MLH, SIH (Smart India Hackathon), Kaggle, IIT Bombay, IISc Bengaluru, and Google Cloud Developer communities.
             </p>
-            <p className="text-[11px] text-slate-500 mt-3">
-              Registration links safely redirect to official host forms with authenticated endpoints.
-            </p>
+            <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-[11px] text-slate-300">
+              <span className="text-cyan-300 font-semibold">Instant Direct Links:</span> All registration links safely redirect to official host forms with verified endpoints.
+            </div>
           </div>
 
         </div>
 
         {/* Bottom copyright */}
         <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
-          <p>© 2026 DevPulse. Built with precision for developers and innovation builders.</p>
+          <p>© 2026 HACKFLOW Inc. Built with precision for developers and innovation builders.</p>
           <div className="flex items-center gap-4">
-            <span className="flex items-center gap-1 text-slate-400">
-              Powered by <strong className="text-cyan-300">Gemini 3.7 Flash</strong>
+            <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse" />
+              System Status: <strong className="text-cyan-300 font-normal">All Ingestion Pipelines Operational</strong>
             </span>
           </div>
         </div>
@@ -115,3 +130,4 @@ export const Footer: React.FC<FooterProps> = ({
     </footer>
   );
 };
+

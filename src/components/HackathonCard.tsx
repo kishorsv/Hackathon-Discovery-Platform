@@ -33,6 +33,7 @@ interface HackathonCardProps {
   onToggleSave: (id: string) => void;
   onViewDetails: (hackathon: Hackathon) => void;
   onFilterByTech?: (tech: string) => void;
+  index?: number;
 }
 
 export const HackathonCard: React.FC<HackathonCardProps> = ({
@@ -41,6 +42,7 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
   onToggleSave,
   onViewDetails,
   onFilterByTech,
+  index,
 }) => {
   const [countdown, setCountdown] = useState(getTimeRemaining(hackathon.registrationDeadline));
   const [progress, setProgress] = useState(
@@ -95,8 +97,16 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
   const isUrgent = countdown.isUnder48Hours && !countdown.isExpired;
 
   return (
-    <div
+    <motion.div
       id={`hackathon-card-${hackathon.id}`}
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{
+        duration: 0.45,
+        delay: index !== undefined ? Math.min((index % 6) * 0.08, 0.35) : 0,
+        ease: [0.21, 0.47, 0.32, 0.98],
+      }}
       onClick={() => onViewDetails(hackathon)}
       className={`group relative flex flex-col justify-between rounded-2xl bg-slate-900/80 border ${
         isUrgent
@@ -419,7 +429,7 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
           <ExternalLink className="w-3.5 h-3.5" />
         </a>
       </div>
-    </div>
+    </motion.div>
   );
 };
 

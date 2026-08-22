@@ -381,10 +381,31 @@ export default function App() {
     }
   };
 
+  // Handle direct category chip selection
+  const handleSelectCategory = (categoryId: string) => {
+    if (categoryId === 'trending') {
+      setFilters((prev) => ({ ...prev, sortBy: 'trending' }));
+    } else if (categoryId === 'college') {
+      setFilters((prev) => ({ ...prev, organizerTypes: ['College', 'University'] }));
+    } else if (categoryId === 'government') {
+      setFilters((prev) => ({ ...prev, organizerTypes: ['Government'] }));
+    } else if (categoryId === 'company') {
+      setFilters((prev) => ({ ...prev, organizerTypes: ['Company'] }));
+    } else if (categoryId === 'ai') {
+      setFilters((prev) => ({ ...prev, technologies: ['AI/ML', 'Generative AI'] }));
+    } else if (categoryId === 'web') {
+      setFilters((prev) => ({ ...prev, technologies: ['Web Development', 'Mobile Apps'] }));
+    } else if (categoryId === 'cyber') {
+      setFilters((prev) => ({ ...prev, technologies: ['Cybersecurity'] }));
+    } else if (categoryId === 'online') {
+      setFilters((prev) => ({ ...prev, modes: ['Online'] }));
+    }
+  };
+
   const savedHackathonList = hackathons.filter((h) => userProfile.savedHackathons.includes(h.id));
 
   return (
-    <div className="min-h-screen bg-[#080a0f] text-slate-100 flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
+    <div className="min-h-screen bg-[#030306] text-slate-100 flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
       
       {/* 1. TOP NAVIGATION BAR */}
       <Navbar
@@ -414,6 +435,7 @@ export default function App() {
               onPerformSearch={handlePerformSearch}
               isAiProcessing={isAiProcessing}
               onOpenAIMatcher={() => setIsAIMatcherOpen(true)}
+              onSelectCategory={handleSelectCategory}
             />
 
             {/* Sticky Filter Bar */}
@@ -485,10 +507,11 @@ export default function App() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {hackathons.map((hackathon) => (
+                  {hackathons.map((hackathon, idx) => (
                     <HackathonCard
                       key={hackathon.id}
                       hackathon={hackathon}
+                      index={idx}
                       isSaved={userProfile.savedHackathons.includes(hackathon.id)}
                       onToggleSave={handleToggleSave}
                       onViewDetails={(h) => setSelectedEventForDetail(h)}
