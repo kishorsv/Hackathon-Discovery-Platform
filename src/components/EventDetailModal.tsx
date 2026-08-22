@@ -252,27 +252,33 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
             {/* Action Bar */}
             <div className="flex items-center gap-2 flex-wrap">
-              <button
+              <motion.button
                 id="modal-save-btn"
+                whileHover={{ scale: 1.05, filter: 'brightness(1.15)' }}
+                whileTap={{ scale: 0.96 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
                 onClick={() => {
                   onToggleSave(hackathon.id);
                   if (!isSaved) triggerConfetti();
                 }}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all border ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${
                   isSaved
-                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 shadow-sm shadow-rose-500/20'
                     : 'bg-white/5 text-slate-300 hover:text-white border-white/10 hover:bg-white/10'
                 }`}
               >
                 <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-rose-400 text-rose-400' : ''}`} />
                 <span>{isSaved ? 'Saved' : 'Save'}</span>
-              </button>
+              </motion.button>
 
-              <button
+              <motion.button
                 id="modal-export-calendar-btn"
+                whileHover={{ scale: 1.05, filter: 'brightness(1.15)' }}
+                whileTap={{ scale: 0.96 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
                 onClick={handleExportToCalendar}
                 title="Export .ics file using start and end dates for Google Calendar, Apple Calendar, or Outlook"
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all border cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${
                   exportedCalendar
                     ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
                     : 'bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border-white/10'
@@ -289,7 +295,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                     <span>Export to Calendar</span>
                   </>
                 )}
-              </button>
+              </motion.button>
 
               <button
                 id="modal-share-btn"
