@@ -155,3 +155,149 @@ export function triggerConfetti() {
     colors: ['#06b6d4', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'],
   });
 }
+
+/**
+ * Formats an ISO date string to UTC iCalendar format: YYYYMMDDTHHMMSSZ
+ */
+export function formatIcsDate(isoString: string): string {
+  try {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) {
+      return new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    }
+    return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  } catch {
+    return new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  }
+}
+
+/**
+ * Escapes characters according to RFC 5545 specifications
+ */
+export function escapeIcsText(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '');
+}
+
+/**
+ * Generates valid RFC 5545 .ics iCalendar file content for a hackathon
+ */
+export function generateIcsContent(hackathon: {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  description?: string;
+  tagline?: string;
+  organizer?: string;
+  location?: string;
+  mode?: string;
+  city?: string;
+  registrationUrl?: string;
+  officialUrl?: string;
+  prizePool?: number;
+  currency?: string;
+}): string {
+  const dtStamp = formatIcsDate(new Date().toISOString());
+  const dtStart = formatIcsDate(hackathon.startDate);
+  const dtEnd = formatIcsDate(hackathon.endDate);
+
+  const descriptionLines = [
+    hackathon.tagline ? `Tagline: ${hackathon.tagline}` : '',
+    hackathon.organizer ? `Organizer: ${hackathon.organizer}` : '',
+    hackathon.prizePool ? `Prize Pool: ${hackathon.currency || '₹'}${hackathon.prizePool.toLocaleString()}` : '',
+    hackathon.mode ? `Event Mode: ${hackathon.mode}` : '',
+    hackathon.location ? `Venue: ${hackathon.location}` : '',
+    hackathon.registrationUrl ? `Registration URL: ${hackathon.registrationUrl}` : '',
+    '',
+    hackathon.description || '',
+  ].filter(Boolean).join('\n');
+
+  const locationText = hackathon.location || (hackathon.mode === 'Online' ? 'Online Event' : hackathon.city || 'India');
+  const eventUrl = hackathon.registrationUrl || hackathon.officialUrl || 'https://devpulse.io';
+
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//HACKFLOW//Hackathon Discovery Engine//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${hackathon.id || 'hackathon'}-${Date.now()}@hackflow.dev`,
+    `DTSTAMP:${dtStamp}`,
+    `DTSTART:${dtStart}`,
+    `DTEND:${dtEnd}`,
+    `SUMMARY:${escapeIcsText(hackathon.title)}`,
+    `DESCRIPTION:${escapeIcsText(descriptionLines)}`,
+    `LOCATION:${escapeIcsText(locationText)}`,
+    `URL:${eventUrl}`,
+    'STATUS:CONFIRMED',
+    hackathon.organizer ? `ORGANIZER;CN=${escapeIcsText(hackathon.organizer)}:MAILTO:noreply@hackflow.dev` : '',
+    'BEGIN:VALARM',
+    'TRIGGER:-P1D',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcsText(`Reminder: ${hackathon.title} starts tomorrow!`)}`,
+    'END:VALARM',
+    'BEGIN:VALARM',
+    'TRIGGER:-PT2H',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcsText(`Reminder: ${hackathon.title} starts in 2 hours!`)}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ]
+    .filter(Boolean)
+    .join('\r\n');
+}
+
+/**
+ * Triggers a browser download of the generated .ics file for a hackathon
+ */
+export function exportHackathonToIcs(hackathon: {
+  id: string;
+  slug?: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  description?: string;
+  tagline?: string;
+  organizer?: string;
+  location?: string;
+  mode?: string;
+  city?: string;
+  registrationUrl?: string;
+  officialUrl?: string;
+  prizePool?: number;
+  currency?: string;
+}): boolean {
+  try {
+    const icsContent = generateIcsContent(hackathon);
+    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const sanitizedTitle = (hackathon.slug || hackathon.title || 'hackathon')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    const filename = `${sanitizedTitle || 'hackathon'}-schedule.ics`;
+
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    return true;
+  } catch (error) {
+    console.error('Failed to export .ics calendar file:', error);
+    // Fallback to server endpoint if available
+    window.location.href = `/api/calendar/${hackathon.id}`;
+    return false;
+  }
+}
+

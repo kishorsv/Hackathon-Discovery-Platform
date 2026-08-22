@@ -24,7 +24,14 @@ import {
   Flame
 } from 'lucide-react';
 import { Hackathon, AISummary } from '../types';
-import { formatCurrency, formatDate, formatDateTime, getTimeRemaining, triggerConfetti } from '../utils/formatters';
+import { 
+  formatCurrency, 
+  formatDate, 
+  formatDateTime, 
+  getTimeRemaining, 
+  triggerConfetti, 
+  exportHackathonToIcs 
+} from '../utils/formatters';
 
 interface EventDetailModalProps {
   hackathon: Hackathon | null;
@@ -56,6 +63,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<'overview' | 'aiSummary' | 'prizes' | 'schedule' | 'rules' | 'pitchHelper'>('overview');
   const [copied, setCopied] = useState(false);
+  const [exportedCalendar, setExportedCalendar] = useState(false);
   const [pitchIdeas, setPitchIdeas] = useState<PitchIdea[]>([]);
   const [isGeneratingPitch, setIsGeneratingPitch] = useState(false);
   const [customPitchTheme, setCustomPitchTheme] = useState('');
@@ -77,8 +85,12 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleDownloadCalendar = () => {
-    window.location.href = `/api/calendar/${hackathon.id}`;
+  const handleExportToCalendar = () => {
+    const success = exportHackathonToIcs(hackathon);
+    if (success) {
+      setExportedCalendar(true);
+      setTimeout(() => setExportedCalendar(false), 2500);
+    }
   };
 
   const handleGeneratePitchIdeas = async () => {
@@ -208,13 +220,26 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
               </button>
 
               <button
-                id="modal-calendar-btn"
-                onClick={handleDownloadCalendar}
-                title="Download .ics for Google Calendar"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-colors"
+                id="modal-export-calendar-btn"
+                onClick={handleExportToCalendar}
+                title="Export .ics file using start and end dates for Google Calendar, Apple Calendar, or Outlook"
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all border cursor-pointer ${
+                  exportedCalendar
+                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border-white/10'
+                }`}
               >
-                <Download className="w-3.5 h-3.5 text-blue-400" />
-                <span>Add to Calendar</span>
+                {exportedCalendar ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Exported .ics</span>
+                  </>
+                ) : (
+                  <>
+                    <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Export to Calendar</span>
+                  </>
+                )}
               </button>
 
               <button
@@ -462,7 +487,44 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
           {/* TAB 4: SCHEDULE & TIMELINE */}
           {activeTab === 'schedule' && (
-            <div className="space-y-4 animate-in fade-in duration-150">
+            <div className="space-y-5 animate-in fade-in duration-150">
+              
+              {/* Event Dates & Quick Calendar Export Card */}
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-950/40 via-indigo-950/30 to-slate-950 border border-blue-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-cyan-400 shrink-0 mt-0.5">
+                    <Calendar className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Event Timeline</h4>
+                    <p className="text-sm font-semibold text-cyan-300 mt-0.5">
+                      {formatDate(hackathon.startDate)} &mdash; {formatDate(hackathon.endDate)}
+                    </p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Registration closes on {formatDate(hackathon.registrationDeadline)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  id="schedule-tab-export-calendar-btn"
+                  onClick={handleExportToCalendar}
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shrink-0 shadow-sm"
+                >
+                  {exportedCalendar ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Exported .ics</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Export to Calendar (.ics)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
               <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-2">Event Schedule & Milestones</h3>
               <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-indigo-500/30">
                 {hackathon.schedule.map((item, idx) => (
