@@ -157,6 +157,43 @@ export function triggerConfetti() {
 }
 
 /**
+ * Calculates the great-circle distance between two points on Earth in kilometers using the Haversine formula
+ */
+export function calculateDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
+  const R = 6371; // Radius of the Earth in km
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const distance = R * c;
+  return Math.round(distance * 10) / 10;
+}
+
+/**
+ * Formats distance in km to a clean human-readable string
+ */
+export function formatDistance(distanceKm: number): string {
+  if (distanceKm < 1) {
+    return `${Math.round(distanceKm * 1000)} m`;
+  }
+  if (distanceKm >= 1000) {
+    return `${Math.round(distanceKm).toLocaleString()} km`;
+  }
+  return `${distanceKm.toFixed(1)} km`;
+}
+
+/**
  * Formats an ISO date string to UTC iCalendar format: YYYYMMDDTHHMMSSZ
  */
 export function formatIcsDate(isoString: string): string {

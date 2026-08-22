@@ -24,6 +24,7 @@ import {
   Flame
 } from 'lucide-react';
 import { Hackathon, AISummary } from '../types';
+import { MiniMapPreview } from './MiniMapPreview';
 import { 
   formatCurrency, 
   formatDate, 
@@ -370,19 +371,8 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* Location & Map Address */}
-              <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10 flex items-start gap-3">
-                <MapPin className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Venue Location</h4>
-                  <p className="text-xs text-slate-300 mt-0.5">{hackathon.location}</p>
-                  {hackathon.mode === 'Offline' && (
-                    <p className="text-[11px] text-cyan-400 mt-1">
-                      Coordinates: {hackathon.latitude}, {hackathon.longitude} • In-person physical venue
-                    </p>
-                  )}
-                </div>
-              </div>
+              {/* Location & Mini Map Preview */}
+              <MiniMapPreview hackathon={hackathon} />
 
               {/* Verification & Source Integrity */}
               <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-500/20 flex items-start gap-3">
