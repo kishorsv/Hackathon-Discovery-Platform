@@ -436,6 +436,11 @@ export default function App() {
               isAiProcessing={isAiProcessing}
               onOpenAIMatcher={() => setIsAIMatcherOpen(true)}
               onSelectCategory={handleSelectCategory}
+              onCreateHackathon={() => setActiveTab('admin')}
+              onExploreHackathons={() => {
+                const el = document.getElementById('hackathons-results-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
             />
 
             {/* Sticky Filter Bar */}

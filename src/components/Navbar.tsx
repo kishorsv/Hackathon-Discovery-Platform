@@ -138,27 +138,34 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             id="brand-logo-btn"
             onClick={() => handleNavClick('discover')}
-            className="flex items-center gap-3 text-left group focus:outline-none"
+            className="flex items-center gap-3 text-left group focus:outline-none cursor-pointer"
           >
-            <div className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-cyan-400 p-[1.5px] shadow-lg shadow-cyan-500/20 group-hover:shadow-cyan-500/40 transition-all duration-300">
-              <div className="w-full h-full bg-[#070913] rounded-[10px] flex items-center justify-center">
-                <Radio className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform duration-300" />
+            <div className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 p-[1.5px] shadow-lg shadow-cyan-500/20 group-hover:shadow-cyan-500/40 transition-all duration-300">
+              <div className="w-full h-full bg-[#070913] rounded-[10px] flex items-center justify-center relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/10 to-indigo-500/10" />
+                {/* Futuristic Sphere / Orbit Graphic */}
+                <svg className="w-5 h-5 text-cyan-400 group-hover:scale-110 transition-transform duration-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="8" className="opacity-90 stroke-cyan-300" />
+                  <ellipse cx="12" cy="12" rx="10" ry="4" className="stroke-indigo-400 opacity-75" transform="rotate(-30 12 12)" />
+                  <ellipse cx="12" cy="12" rx="10" ry="4" className="stroke-cyan-400 opacity-75" transform="rotate(30 12 12)" />
+                  <circle cx="12" cy="12" r="2.5" className="fill-cyan-400" />
+                </svg>
               </div>
               <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping opacity-75" />
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-cyan-400" />
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-sm shadow-cyan-400" />
             </div>
 
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-lg tracking-tight text-white group-hover:text-cyan-300 transition-colors">
-                  HACKFLOW
+                <span className="font-black text-lg tracking-tight text-white group-hover:text-cyan-300 transition-colors">
+                  HACK<span className="text-cyan-400">SPHERE</span>
                 </span>
                 <span className="px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider bg-gradient-to-r from-blue-500/20 to-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-md">
-                  V2.6
+                  PRO
                 </span>
               </div>
               <p className="text-[10px] text-slate-400 font-medium tracking-wide hidden sm:block">
-                Cinematic Hackathon Discovery
+                Discover • Team Up • Build • Win
               </p>
             </div>
           </button>

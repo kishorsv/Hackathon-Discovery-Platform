@@ -29,6 +29,8 @@ interface HeroSectionProps {
   isAiProcessing?: boolean;
   onOpenAIMatcher: () => void;
   onSelectCategory?: (category: string) => void;
+  onCreateHackathon?: () => void;
+  onExploreHackathons?: () => void;
 }
 
 const POPULAR_SEARCH_CHIPS = [
@@ -61,6 +63,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   isAiProcessing = false,
   onOpenAIMatcher,
   onSelectCategory,
+  onCreateHackathon,
+  onExploreHackathons,
 }) => {
   const [cityOpen, setCityOpen] = useState(false);
 
@@ -93,9 +97,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/[0.08] border border-cyan-500/25 text-cyan-300 text-xs font-semibold mb-6 shadow-md shadow-cyan-500/10 backdrop-blur-md"
         >
           <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-          <span className="tracking-wide uppercase text-[11px] font-bold">LIVE EVENT DISCOVERY</span>
+          <span className="tracking-wide uppercase text-[11px] font-bold">HACKSPHERE DISCOVERY ENGINE</span>
           <span className="text-slate-500">•</span>
-          <span className="text-slate-300 text-[11px]">Real-Time Registration Countdown & Verification</span>
+          <span className="text-slate-300 text-[11px]">Real-Time Offline & Online Hackathon Tracker</span>
         </motion.div>
 
         {/* 2. Main Headline */}
@@ -105,9 +109,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           transition={{ duration: 0.6, delay: 0.1, ease: 'easeOut' }}
           className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-black tracking-tight text-white leading-[1.08] mb-5"
         >
-          FIND YOUR NEXT{' '}
+          Find Your Next Hackathon.{' '}
           <span className="bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-400 bg-clip-text text-transparent underline decoration-cyan-500/30 decoration-wavy decoration-2">
-            HACKATHON.
+            Build Something Extraordinary.
           </span>
         </motion.h1>
 
@@ -116,10 +120,56 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.2, ease: 'easeOut' }}
-          className="max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-slate-300 mb-9 leading-relaxed font-normal"
+          className="max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-slate-300 mb-7 leading-relaxed font-normal"
         >
-          Discover upcoming hackathons, coding competitions, innovation challenges, and collegiate championships near you with verified registrations.
+          Discover verified hackathons near you, find teammates, match with events using AI, and register before the deadline.
         </motion.p>
+
+        {/* 3.5 Master CTAs */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.22 }}
+          className="flex items-center justify-center flex-wrap gap-3 mb-8"
+        >
+          <button
+            id="hero-explore-cta-btn"
+            type="button"
+            onClick={() => {
+              if (onExploreHackathons) onExploreHackathons();
+              else {
+                const el = document.getElementById('hackathons-results-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }
+            }}
+            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-cyan-500/25 hover:shadow-cyan-500/40 transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <span>Explore Hackathons</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            id="hero-perfect-match-cta-btn"
+            type="button"
+            onClick={onOpenAIMatcher}
+            className="px-5 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-300 hover:text-white border border-cyan-500/40 hover:border-cyan-400 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 shadow-md cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Find My Perfect Hackathon</span>
+          </button>
+
+          <button
+            id="hero-create-hackathon-cta-btn"
+            type="button"
+            onClick={() => {
+              if (onCreateHackathon) onCreateHackathon();
+            }}
+            className="px-4 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-300 hover:text-white border border-white/10 hover:border-white/20 text-xs font-semibold tracking-wide transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Building className="w-3.5 h-3.5 text-amber-400" />
+            <span>Create a Hackathon</span>
+          </button>
+        </motion.div>
 
         {/* 4. Search Bar Container */}
         <motion.div

@@ -1,6 +1,6 @@
 {
-  "name": "HACKFLOW — Premium Hackathon Discovery Engine",
-  "description": "Discover upcoming hackathons, college competitions, government innovation challenges, and private corporate hackathons with smart AI matching, location search, team finder, and live deadlines.",
+  "name": "HackSphere — Premium Hackathon Discovery Platform",
+  "description": "Discover offline and online hackathons near you, find teammates, match events using AI, track live registration deadlines, and register through verified official portals.",
   "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

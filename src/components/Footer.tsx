@@ -23,15 +23,18 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Brand Col */}
           <div className="space-y-4 md:col-span-1">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-400 flex items-center justify-center text-white shadow-lg shadow-cyan-500/25">
-                <Terminal className="w-4 h-4" />
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/25">
+                <svg className="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="8" />
+                  <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-30 12 12)" />
+                </svg>
               </div>
               <span className="text-lg font-black tracking-tight text-white font-mono">
-                HACK<span className="text-cyan-400">FLOW</span>
+                HACK<span className="text-cyan-400">SPHERE</span>
               </span>
             </div>
             <p className="text-slate-400 text-xs leading-relaxed font-normal">
-              The premier intelligence engine for discovering hackathons, collegiate challenges, innovation grants, and forming winning development teams.
+              Discover. Team Up. Build. Win. The premier intelligence engine for discovering hackathons, collegiate challenges, innovation grants, and forming winning development teams.
             </p>
             <div className="flex items-center gap-2 pt-1 text-emerald-400 text-[11px] font-bold">
               <ShieldCheck className="w-4 h-4" />
