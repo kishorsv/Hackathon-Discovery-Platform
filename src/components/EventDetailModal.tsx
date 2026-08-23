@@ -35,7 +35,8 @@ import {
   getTimeRemaining, 
   triggerConfetti, 
   exportHackathonToIcs,
-  calculateReadingTime
+  calculateReadingTime,
+  getRegistrationProgress
 } from '../utils/formatters';
 
 interface EventDetailModalProps {
@@ -73,15 +74,22 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   const [countdown, setCountdown] = useState(() =>
     hackathon ? getTimeRemaining(hackathon.registrationDeadline) : { days: 0, hours: 0, minutes: 0, seconds: 0, totalSeconds: 0, isExpired: false, isUnder48Hours: false }
   );
+  const [regProgress, setRegProgress] = useState(() =>
+    hackathon
+      ? getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart)
+      : { percentElapsed: 0, percentRemaining: 100, isUnder48Hours: false, urgentProgress: 0, isExpired: false, startDateFormatted: '', deadlineDateFormatted: '', statusLabel: '', daysRemaining: 0 }
+  );
 
   useEffect(() => {
     if (!hackathon) return;
     setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+    setRegProgress(getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart));
     const timer = setInterval(() => {
       setCountdown(getTimeRemaining(hackathon.registrationDeadline));
+      setRegProgress(getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart));
     }, 1000);
     return () => clearInterval(timer);
-  }, [hackathon?.registrationDeadline]);
+  }, [hackathon?.registrationDeadline, hackathon?.registrationStart]);
 
   // Handle ESC key to close
   useEffect(() => {
@@ -323,11 +331,75 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                 href={hackathon.registrationUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-blue-600/30 hover:shadow-cyan-500/40"
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-blue-600/30 hover:shadow-cyan-500/40 cursor-pointer"
               >
                 <span>Register on Official Portal</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
+            </div>
+          </div>
+
+          {/* Registration Timeline Progress Bar */}
+          <div 
+            id="modal-header-registration-timeline" 
+            className="mt-4 p-3.5 rounded-2xl bg-slate-950/70 border border-white/10 backdrop-blur-sm space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-300">
+                <Clock className={`w-3.5 h-3.5 ${regProgress.isExpired ? 'text-slate-500' : isUrgent ? 'text-amber-400 animate-pulse' : 'text-cyan-400'}`} />
+                <span>Registration Timeline</span>
+                <span className="text-slate-500">•</span>
+                <span className="text-slate-400 text-[11px]">
+                  {regProgress.isExpired ? 'Period ended' : `${regProgress.percentRemaining}% remaining`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span 
+                  id="registration-timeline-badge"
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+                    regProgress.isExpired
+                      ? 'bg-slate-800 text-slate-400 border-white/10'
+                      : isUrgent
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse'
+                      : regProgress.percentElapsed >= 50
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
+                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                  }`}
+                >
+                  {regProgress.statusLabel}
+                </span>
+              </div>
+            </div>
+
+            {/* Progress Bar Track */}
+            <div className="relative w-full h-2.5 rounded-full bg-slate-900/90 border border-white/10 p-0.5 overflow-hidden shadow-inner">
+              <motion.div
+                id="registration-timeline-fill"
+                initial={{ width: 0 }}
+                animate={{ width: `${regProgress.percentElapsed}%` }}
+                transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+                className={`h-full rounded-full transition-all duration-300 ${
+                  regProgress.isExpired
+                    ? 'bg-slate-600'
+                    : isUrgent
+                    ? 'bg-gradient-to-r from-amber-400 via-rose-500 to-red-500 shadow-sm shadow-rose-500/30'
+                    : regProgress.percentElapsed >= 50
+                    ? 'bg-gradient-to-r from-cyan-400 via-blue-500 to-amber-400 shadow-sm shadow-cyan-500/30'
+                    : 'bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 shadow-sm shadow-emerald-500/30'
+                }`}
+              />
+            </div>
+
+            {/* Timeline Labels */}
+            <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium pt-0.5">
+              <div className="flex items-center gap-1">
+                <span className="text-slate-500">Opened:</span>
+                <span className="text-slate-300 font-semibold">{regProgress.startDateFormatted}</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-slate-500">Deadline:</span>
+                <span className="text-slate-300 font-semibold">{regProgress.deadlineDateFormatted}</span>
+              </div>
             </div>
           </div>
         </div>

@@ -138,20 +138,15 @@ export function getRegistrationProgress(
   isUnder48Hours: boolean;
   urgentProgress: number;
   isExpired: boolean;
+  startDateFormatted: string;
+  deadlineDateFormatted: string;
+  statusLabel: string;
+  daysRemaining: number;
 } {
   const deadline = new Date(deadlineIso).getTime();
   const now = Date.now();
   const totalMs = deadline - now;
-
-  if (isNaN(deadline) || totalMs <= 0) {
-    return {
-      percentElapsed: 100,
-      percentRemaining: 0,
-      isUnder48Hours: false,
-      urgentProgress: 100,
-      isExpired: true,
-    };
-  }
+  const deadlineDateFormatted = formatDate(deadlineIso);
 
   // Calculate start date (fallback to 14 days before deadline if not provided or in future)
   let start = startIso ? new Date(startIso).getTime() : 0;
@@ -161,8 +156,23 @@ export function getRegistrationProgress(
   if (start > now) {
     start = now - 1000;
   }
+  const startDateFormatted = formatDate(new Date(start).toISOString());
 
-  const totalDuration = deadline - start;
+  if (isNaN(deadline) || totalMs <= 0) {
+    return {
+      percentElapsed: 100,
+      percentRemaining: 0,
+      isUnder48Hours: false,
+      urgentProgress: 100,
+      isExpired: true,
+      startDateFormatted,
+      deadlineDateFormatted,
+      statusLabel: 'Registration Closed (100% elapsed)',
+      daysRemaining: 0,
+    };
+  }
+
+  const totalDuration = Math.max(1000, deadline - start);
   const elapsed = Math.max(0, now - start);
   const percentElapsed = Math.min(100, Math.max(0, Math.round((elapsed / totalDuration) * 100)));
   const percentRemaining = Math.max(0, 100 - percentElapsed);
@@ -173,6 +183,14 @@ export function getRegistrationProgress(
   // For urgent events (<48h), urgentProgress shows the urgency meter (0% at 48h remaining -> 100% at deadline)
   const urgentElapsed = Math.max(0, fortyEightHoursMs - totalMs);
   const urgentProgress = Math.min(100, Math.max(1, Math.round((urgentElapsed / fortyEightHoursMs) * 100)));
+  const daysRemaining = Math.max(0, Math.ceil(totalMs / (1000 * 60 * 60 * 24)));
+
+  let statusLabel = `${percentElapsed}% Elapsed`;
+  if (percentElapsed >= 90 || isUnder48Hours) {
+    statusLabel = `${percentElapsed}% Elapsed • Closing Soon`;
+  } else if (percentElapsed < 30) {
+    statusLabel = `${percentElapsed}% Elapsed • Early Registration`;
+  }
 
   return {
     percentElapsed,
@@ -180,6 +198,10 @@ export function getRegistrationProgress(
     isUnder48Hours,
     urgentProgress,
     isExpired: false,
+    startDateFormatted,
+    deadlineDateFormatted,
+    statusLabel,
+    daysRemaining,
   };
 }
 
