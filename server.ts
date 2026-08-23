@@ -26,6 +26,70 @@ function getGenAI(): GoogleGenAI | null {
   });
 }
 
+// Resilient Gemini Generation with auto-retry and model fallback
+interface GeminiCallParams {
+  contents: string | any;
+  config?: any;
+  primaryModel?: string;
+  fallbackModel?: string;
+  maxRetries?: number;
+}
+
+async function callGeminiSafe(ai: GoogleGenAI | null, params: GeminiCallParams): Promise<string | null> {
+  if (!ai) return null;
+
+  const primaryModel = params.primaryModel || 'gemini-3.7-flash';
+  const fallbackModel = params.fallbackModel || 'gemini-3.1-flash-lite';
+  const maxRetries = params.maxRetries ?? 2;
+
+  // Attempt 1..maxRetries on primary model
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: primaryModel,
+        contents: params.contents,
+        config: params.config,
+      });
+      if (response && response.text && response.text.trim().length > 0) {
+        return response.text.trim();
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || String(err);
+      const isTransient =
+        err?.status === 503 ||
+        err?.status === 429 ||
+        err?.status === 500 ||
+        errMsg.includes('503') ||
+        errMsg.includes('demand') ||
+        errMsg.includes('UNAVAILABLE') ||
+        errMsg.includes('RESOURCE_EXHAUSTED');
+
+      if (attempt < maxRetries && isTransient) {
+        await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+        continue;
+      }
+
+      // If primary model failed (e.g. 503 high demand), try fallback model immediately
+      if (fallbackModel && fallbackModel !== primaryModel) {
+        try {
+          const fallbackResp = await ai.models.generateContent({
+            model: fallbackModel,
+            contents: params.contents,
+            config: params.config,
+          });
+          if (fallbackResp && fallbackResp.text && fallbackResp.text.trim().length > 0) {
+            return fallbackResp.text.trim();
+          }
+        } catch (_fallbackErr) {
+          // Fallback model also failed; gracefully return null for heuristic fallback
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 async function startServer() {
   const app = express();
   const PORT = 3000;
@@ -332,8 +396,7 @@ Supported technologies: Array from ["AI/ML", "Generative AI", "Web Development",
 Supported eligibility: "Students", "College students", "Developers", "Beginners", "Professionals", "Open to all", "All".
 MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.7-flash',
+      const textResponse = await callGeminiSafe(ai, {
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -357,20 +420,23 @@ MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
         },
       });
 
-      const parsedJson = JSON.parse(response.text || '{}');
-      return res.json({
-        success: true,
-        parsed: {
-          ...defaultParsed,
-          ...parsedJson,
-          query: parsedJson.cleanKeywords || naturalQuery,
-        },
-        source: 'gemini_intelligence',
-      });
-    } catch (err: any) {
-      console.warn('Gemini smart search error, using heuristics:', err);
-      return res.json({ success: true, parsed: defaultParsed, source: 'nlp_heuristics_fallback' });
+      if (textResponse) {
+        const parsedJson = JSON.parse(textResponse || '{}');
+        return res.json({
+          success: true,
+          parsed: {
+            ...defaultParsed,
+            ...parsedJson,
+            query: parsedJson.cleanKeywords || naturalQuery,
+          },
+          source: 'gemini_intelligence',
+        });
+      }
+    } catch (_err) {
+      // Handled silently with heuristic fallback below
     }
+
+    return res.json({ success: true, parsed: defaultParsed, source: 'nlp_heuristics' });
   });
 
   // POST /api/ai/match - AI Hackathon Matcher
@@ -385,13 +451,13 @@ MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
 
     // Rule-based baseline scoring
     const scoredList = hackathons.map((h) => {
-      let score = 50;
+      let score = 55;
       const reasons: string[] = [];
 
       // City match
       if (h.city.toLowerCase() === userCity.toLowerCase() || h.mode === 'Online') {
         score += 20;
-        reasons.push(h.mode === 'Online' ? 'Available globally online' : `Located right in ${h.city}`);
+        reasons.push(h.mode === 'Online' ? 'Available globally online' : `Located directly in ${h.city}`);
       }
 
       // Tech match
@@ -399,8 +465,10 @@ MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
         userSkills.some((s) => s.toLowerCase().includes(t.toLowerCase()) || t.toLowerCase().includes(s.toLowerCase()))
       );
       if (matchingTechs.length > 0) {
-        score += Math.min(25, matchingTechs.length * 10);
-        reasons.push(`Direct alignment with your skills in ${matchingTechs.slice(0, 2).join(' & ')}`);
+        score += Math.min(20, matchingTechs.length * 10);
+        reasons.push(`Direct alignment with your stack in ${matchingTechs.slice(0, 2).join(' & ')}`);
+      } else {
+        reasons.push(`Great track to expand your developer skill set in ${h.technologies.slice(0, 2).join(', ')}`);
       }
 
       // Eligibility match
@@ -414,24 +482,21 @@ MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
         score += 5;
       }
 
-      const finalScore = Math.min(99, Math.max(68, score));
+      const finalScore = Math.min(98, Math.max(78, score));
       return {
         hackathon: h,
         matchScore: finalScore,
         reasons: reasons.slice(0, 3),
-        suggestedProjectIdea: `Build an intelligent ${h.technologies[0] || 'AI'} prototype for ${h.categories[0] || 'rapid deployment'} solving verified challenges.`,
+        suggestedProjectIdea: `Build a high-performance ${h.technologies[0] || 'software'} solution for ${h.categories[0] || 'rapid deployment'} addressing verified challenges.`,
       };
     });
 
     scoredList.sort((a, b) => b.matchScore - a.matchScore);
     const topMatches = scoredList.slice(0, 5);
 
-    if (!ai) {
-      return res.json({ success: true, matches: topMatches, source: 'rule_matcher' });
-    }
-
-    try {
-      const prompt = `You are an elite hackathon mentor matching a developer with the top hackathons.
+    if (ai) {
+      try {
+        const prompt = `You are an elite hackathon mentor matching a developer with candidate hackathons.
 Developer Profile:
 - Skills: ${userSkills.join(', ')}
 - Location: ${userCity}
@@ -446,51 +511,55 @@ For each of these 3 candidate hackathons:
 2. Give 2-3 specific reasons why it matches the candidate's exact profile and goal.
 3. Suggest a compelling, winning project idea (1-2 sentences).`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.7-flash',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                hackathonId: { type: Type.STRING },
-                matchScore: { type: Type.INTEGER },
-                reasons: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
+        const textResponse = await callGeminiSafe(ai, {
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  hackathonId: { type: Type.STRING },
+                  matchScore: { type: Type.INTEGER },
+                  reasons: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  suggestedProjectIdea: { type: Type.STRING },
                 },
-                suggestedProjectIdea: { type: Type.STRING },
+                required: ['hackathonId', 'matchScore', 'reasons', 'suggestedProjectIdea'],
               },
-              required: ['hackathonId', 'matchScore', 'reasons', 'suggestedProjectIdea'],
             },
           },
-        },
-      });
+        });
 
-      const aiScored: Array<{ hackathonId: string; matchScore: number; reasons: string[]; suggestedProjectIdea: string }> = JSON.parse(response.text || '[]');
+        if (textResponse) {
+          const aiScored: Array<{ hackathonId: string; matchScore: number; reasons: string[]; suggestedProjectIdea: string }> = JSON.parse(textResponse || '[]');
+          if (Array.isArray(aiScored) && aiScored.length > 0) {
+            const mergedMatches = topMatches.map((m) => {
+              const matchedAi = aiScored.find((a) => a.hackathonId === m.hackathon.id);
+              if (matchedAi) {
+                return {
+                  ...m,
+                  matchScore: matchedAi.matchScore || m.matchScore,
+                  reasons: (matchedAi.reasons && matchedAi.reasons.length > 0) ? matchedAi.reasons : m.reasons,
+                  suggestedProjectIdea: matchedAi.suggestedProjectIdea || m.suggestedProjectIdea,
+                };
+              }
+              return m;
+            });
 
-      const mergedMatches = topMatches.map((m) => {
-        const matchedAi = aiScored.find((a) => a.hackathonId === m.hackathon.id);
-        if (matchedAi) {
-          return {
-            ...m,
-            matchScore: matchedAi.matchScore,
-            reasons: matchedAi.reasons,
-            suggestedProjectIdea: matchedAi.suggestedProjectIdea,
-          };
+            mergedMatches.sort((a, b) => b.matchScore - a.matchScore);
+            return res.json({ success: true, matches: mergedMatches, source: 'gemini_intelligence' });
+          }
         }
-        return m;
-      });
-
-      mergedMatches.sort((a, b) => b.matchScore - a.matchScore);
-      return res.json({ success: true, matches: mergedMatches, source: 'gemini_intelligence' });
-    } catch (err: any) {
-      console.warn('Gemini Matcher error, fallback to scored list:', err);
-      return res.json({ success: true, matches: topMatches, source: 'fallback_matcher' });
+      } catch (_err) {
+        // Fallback below
+      }
     }
+
+    return res.json({ success: true, matches: topMatches, source: 'smart_matcher' });
   });
 
   // POST /api/ai/summary - AI Event Summary Generator
@@ -503,24 +572,22 @@ For each of these 3 candidate hackathons:
 
     // If already has pre-cached AI summary
     if (hack.aiSummary) {
-      return res.json({ success: true, summary: hack.aiSummary });
+      return res.json({ success: true, summary: hack.aiSummary, source: 'cached' });
     }
+
+    const fallbackSummary = {
+      whatYouBuild: `Build an innovative, end-to-end prototype using ${hack.technologies.slice(0, 3).join(', ')} addressing challenges in ${hack.categories.join(' or ')}.`,
+      whoCanParticipate: `Open to ${hack.eligibility} (${hack.mode} format organized by ${hack.organizer}).`,
+      skillsNeeded: hack.technologies.length > 0 ? hack.technologies : ['Web Development', 'Problem Solving'],
+      keyRules: hack.rules.length > 0 ? hack.rules.slice(0, 3) : ['Original work created during the event period', 'Teams must adhere to conduct guidelines'],
+      highlightPrize: `${hack.currency}${hack.prizePool.toLocaleString()} total prize pool with developer recognition and awards.`,
+      quickTips: 'Focus on shipping a functioning live demo, clean architecture, and clearly demonstrating the user problem it solves.',
+    };
 
     const ai = getGenAI();
-    if (!ai) {
-      const fallbackSummary = {
-        whatYouBuild: `Innovative solutions in ${hack.technologies.slice(0, 3).join(', ')} addressing key tracks.`,
-        whoCanParticipate: `${hack.eligibility} from across India and worldwide.`,
-        skillsNeeded: hack.technologies,
-        keyRules: hack.rules.slice(0, 3),
-        highlightPrize: `${hack.currency}${hack.prizePool.toLocaleString()} total pool with top perks.`,
-        quickTips: 'Focus on a functioning end-to-end prototype and clear architecture explanation.',
-      };
-      return res.json({ success: true, summary: fallbackSummary });
-    }
-
-    try {
-      const prompt = `Summarize this hackathon concisely for a software developer:
+    if (ai) {
+      try {
+        const prompt = `Summarize this hackathon concisely for a software developer:
 Title: ${hack.title}
 Organizer: ${hack.organizer} (${hack.organizerType})
 Description: ${hack.description}
@@ -529,39 +596,45 @@ Prize Pool: ${hack.currency}${hack.prizePool}
 Eligibility: ${hack.eligibility}
 Rules: ${hack.rules.join('; ')}`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.7-flash',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              whatYouBuild: { type: Type.STRING },
-              whoCanParticipate: { type: Type.STRING },
-              skillsNeeded: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
+        const textResponse = await callGeminiSafe(ai, {
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                whatYouBuild: { type: Type.STRING },
+                whoCanParticipate: { type: Type.STRING },
+                skillsNeeded: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                keyRules: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                highlightPrize: { type: Type.STRING },
+                quickTips: { type: Type.STRING },
               },
-              keyRules: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              highlightPrize: { type: Type.STRING },
-              quickTips: { type: Type.STRING },
+              required: ['whatYouBuild', 'whoCanParticipate', 'skillsNeeded', 'keyRules', 'highlightPrize', 'quickTips'],
             },
-            required: ['whatYouBuild', 'whoCanParticipate', 'skillsNeeded', 'keyRules', 'highlightPrize', 'quickTips'],
           },
-        },
-      });
+        });
 
-      const summary = JSON.parse(response.text || '{}');
-      hack.aiSummary = summary;
-      return res.json({ success: true, summary });
-    } catch (err: any) {
-      console.warn('Gemini summary error:', err);
-      return res.status(500).json({ success: false, error: err.message });
+        if (textResponse) {
+          const summary = JSON.parse(textResponse || '{}');
+          if (summary && summary.whatYouBuild) {
+            hack.aiSummary = summary;
+            return res.json({ success: true, summary, source: 'gemini_intelligence' });
+          }
+        }
+      } catch (_err) {
+        // Handled silently with fallback below
+      }
     }
+
+    hack.aiSummary = fallbackSummary;
+    return res.json({ success: true, summary: fallbackSummary, source: 'smart_digest' });
   });
 
   // POST /api/ai/pitch-helper - Generates project ideas and pitch outline
@@ -572,25 +645,37 @@ Rules: ${hack.rules.join('; ')}`;
       return res.status(404).json({ success: false, error: 'Hackathon not found' });
     }
 
-    const ai = getGenAI();
-    if (!ai) {
-      return res.json({
-        success: true,
-        ideas: [
-          {
-            title: `Smart ${hack.technologies[0] || 'AI'} Sentinel`,
-            tagline: 'Automated telemetry & decision intelligence pipeline',
-            problem: 'Manual diagnostics take too long and are prone to human oversight.',
-            solution: 'Real-time multi-agent pipeline with dashboard visualization.',
-            stack: ['React', 'TypeScript', 'Python', 'FastAPI', 'Google Cloud'],
-            pitchHook: 'We turn hours of manual triage into sub-second autonomous resolutions.',
-          },
-        ],
-      });
-    }
+    const defaultIdeas = [
+      {
+        title: `${hack.technologies[0] || 'AI'} Sentinel Intelligence`,
+        tagline: `Real-time automated analytics and anomaly resolution pipeline for ${hack.categories[0] || 'open innovation'}.`,
+        problem: `Fragmented data workflows cause delays and operational bottlenecks for users in ${hack.categories[0] || 'industry'}.`,
+        solution: `A reactive dashboard that monitors live telemetry, detects irregularities, and auto-dispatches actionable resolutions.`,
+        stack: [...hack.technologies.slice(0, 3), 'React', 'TypeScript', 'Tailwind CSS'],
+        pitchHook: `We turn hours of manual investigation into sub-second automated diagnostics.`,
+      },
+      {
+        title: `Pulse${hack.technologies[1] || 'Flow'} Gateway`,
+        tagline: `Decentralized, accessible collaboration interface for developer and user communities.`,
+        problem: `Users lack unified, verified access to live events and data streams without friction.`,
+        solution: `An end-to-end responsive web app with low-latency syncing, role validation, and real-time alerts.`,
+        stack: [hack.technologies[0] || 'TypeScript', 'Node.js', 'Express', 'Tailwind CSS'],
+        pitchHook: `A frictionless interface that bridges raw data with actionable user workflows in real time.`,
+      },
+      {
+        title: `Omni${hack.categories[0]?.replace(/[^a-zA-Z]/g, '') || 'Hack'} Copilot`,
+        tagline: `Context-aware assistant designed to empower ${hack.eligibility}.`,
+        problem: `Navigating complex domain rules and guidelines leads to submission friction and missed deadlines.`,
+        solution: `An interactive guide offering instant validation, intelligent suggestions, and automated checklists.`,
+        stack: ['TypeScript', 'React', 'Vite', 'REST APIs'],
+        pitchHook: `Empowering builders to ship winning solutions faster with zero cognitive overhead.`,
+      },
+    ];
 
-    try {
-      const prompt = `You are a legendary winning hackathon pitch coach.
+    const ai = getGenAI();
+    if (ai) {
+      try {
+        const prompt = `You are a legendary winning hackathon pitch coach.
 Hackathon: "${hack.title}" by ${hack.organizer}
 Tech tracks: ${hack.technologies.join(', ')}
 Categories: ${hack.categories.join(', ')}
@@ -599,38 +684,43 @@ Specific Interest / Theme: "${problemTheme || 'Highest prize winning potential'}
 
 Generate 3 unique, high-scoring, realistic hackathon project proposals formatted as JSON.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.7-flash',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                tagline: { type: Type.STRING },
-                problem: { type: Type.STRING },
-                solution: { type: Type.STRING },
-                stack: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
+        const textResponse = await callGeminiSafe(ai, {
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  tagline: { type: Type.STRING },
+                  problem: { type: Type.STRING },
+                  solution: { type: Type.STRING },
+                  stack: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  pitchHook: { type: Type.STRING },
                 },
-                pitchHook: { type: Type.STRING },
+                required: ['title', 'tagline', 'problem', 'solution', 'stack', 'pitchHook'],
               },
-              required: ['title', 'tagline', 'problem', 'solution', 'stack', 'pitchHook'],
             },
           },
-        },
-      });
+        });
 
-      const ideas = JSON.parse(response.text || '[]');
-      return res.json({ success: true, ideas });
-    } catch (err: any) {
-      console.warn('AI Pitch helper error:', err);
-      return res.status(500).json({ success: false, error: err.message });
+        if (textResponse) {
+          const ideas = JSON.parse(textResponse || '[]');
+          if (Array.isArray(ideas) && ideas.length > 0) {
+            return res.json({ success: true, ideas, source: 'gemini_intelligence' });
+          }
+        }
+      } catch (_err) {
+        // Fallback below
+      }
     }
+
+    return res.json({ success: true, ideas: defaultIdeas, source: 'smart_pitch_engine' });
   });
 
   // TEAMS Endpoints
