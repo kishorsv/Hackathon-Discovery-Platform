@@ -57,6 +57,7 @@ export interface Hackathon {
   categories: string[];
   registrationUrl: string;
   officialUrl?: string;
+  discordUrl?: string;
   source: string;
   sourceUrl?: string;
   verified: VerificationStatus;

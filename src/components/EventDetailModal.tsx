@@ -28,6 +28,7 @@ import {
 import { Hackathon, AISummary } from '../types';
 import { MiniMapPreview } from './MiniMapPreview';
 import { PrizePoolBreakdown } from './PrizePoolBreakdown';
+import { QuickActionsMenu } from './QuickActionsMenu';
 import { 
   formatCurrency, 
   formatDate, 
@@ -764,6 +765,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
               )}
             </div>
           )}
+
+          {/* Floating Quick Actions Menu */}
+          <QuickActionsMenu hackathon={hackathon} />
 
         </div>
 
