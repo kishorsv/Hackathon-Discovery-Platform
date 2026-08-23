@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, MatchResult, Hackathon } from '../types';
 import { formatCurrency, triggerConfetti } from '../utils/formatters';
+import { aiApi } from '../services/api';
 
 interface AIMatcherModalProps {
   isOpen: boolean;
@@ -51,20 +52,15 @@ export const AIMatcherModal: React.FC<AIMatcherModalProps> = ({
 
     try {
       const skillsArray = skillsInput.split(',').map((s) => s.trim()).filter(Boolean);
-      const res = await fetch('/api/ai/match', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userProfile: {
-            ...userProfile,
-            skills: skillsArray,
-            city: cityInput,
-          },
-          naturalGoal,
-        }),
+      const data = await aiApi.match({
+        userProfile: {
+          ...userProfile,
+          skills: skillsArray,
+          city: cityInput,
+        },
+        naturalGoal,
       });
-      const data = await res.json();
-      if (data.success && data.matches) {
+      if (data && data.matches) {
         setMatches(data.matches);
         triggerConfetti();
       }

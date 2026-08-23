@@ -1,0 +1,216 @@
+// HackSphere Prisma Database Schema
+// Datasource and Client Generator
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ORGANIZER
+  ADMIN
+}
+
+enum EventMode {
+  ONLINE
+  OFFLINE
+  HYBRID
+}
+
+enum EventStatus {
+  REGISTRATION_OPEN
+  CLOSING_SOON
+  REGISTRATION_CLOSED
+  LIVE
+  COMPLETED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  image        String?
+  college      String?
+  city         String?
+  bio          String?
+  skills       String[] @default([])
+  github       String?
+  linkedin     String?
+  portfolio    String?
+  role         Role     @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  organizedHackathons Hackathon[]        @relation("OrganizerHackathons")
+  ledTeams            Team[]             @relation("TeamLeader")
+  teamMemberships     TeamMember[]
+  sentInvitations     TeamInvitation[]   @relation("SentInvitations")
+  receivedInvitations TeamInvitation[]   @relation("ReceivedInvitations")
+  savedHackathons     SavedHackathon[]
+  notifications       Notification[]
+  reports             Report[]
+
+  @@map("users")
+}
+
+model Hackathon {
+  id                   String      @id @default(cuid())
+  title                String
+  slug                 String      @unique
+  tagline              String?
+  description          String
+  posterUrl            String?
+  organizerName        String
+  organizerType        String      @default("Company")
+  organizerId          String?
+  organizer            User?       @relation("OrganizerHackathons", fields: [organizerId], references: [id], onDelete: SetNull)
+  startDate            DateTime
+  endDate              DateTime
+  registrationStart    DateTime?
+  registrationDeadline DateTime
+  mode                 EventMode   @default(OFFLINE)
+  venue                String?
+  city                 String
+  state                String?
+  country              String      @default("India")
+  latitude             Float
+  longitude            Float
+  teamMin              Int         @default(1)
+  teamMax              Int         @default(4)
+  eligibility          String      @default("Open to all")
+  prizePool            Float       @default(0)
+  currency             String      @default("₹")
+  prizeBreakdown       Json?
+  registrationFee      Float       @default(0)
+  technologies         String[]    @default([])
+  categories           String[]    @default([])
+  officialWebsite      String?
+  registrationUrl      String
+  discordUrl           String?
+  sourceUrl            String?
+  verified             Boolean     @default(true)
+  isDemo               Boolean     @default(false)
+  featured             Boolean     @default(false)
+  trending             Boolean     @default(false)
+  status               EventStatus @default(REGISTRATION_OPEN)
+  rules                String[]    @default([])
+  schedule             Json?
+  aiSummary            Json?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  // Relations
+  teams           Team[]
+  savedByUsers    SavedHackathon[]
+  reports         Report[]
+
+  @@map("hackathons")
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  hackathonId String
+  hackathon   Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  leaderId    String
+  leader      User      @relation("TeamLeader", fields: [leaderId], references: [id], onDelete: Cascade)
+  description String?
+  maxMembers  Int       @default(4)
+  skillsNeeded String[] @default([])
+  lookingFor  String[]  @default([])
+  status      String    @default("open")
+  createdAt   DateTime  @default(now())
+
+  // Relations
+  members     TeamMember[]
+  invitations TeamInvitation[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id       String   @id @default(cuid())
+  teamId   String
+  team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     String   @default("Member")
+  joinedAt DateTime @default(now())
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+model TeamInvitation {
+  id         String           @id @default(cuid())
+  teamId     String
+  team       Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User             @relation("SentInvitations", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId String
+  receiver   User             @relation("ReceivedInvitations", fields: [receiverId], references: [id], onDelete: Cascade)
+  status     InvitationStatus @default(PENDING)
+  createdAt  DateTime         @default(now())
+
+  @@map("team_invitations")
+}
+
+model SavedHackathon {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hackathonId String
+  hackathon   Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, hackathonId])
+  @@map("saved_hackathons")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   @default("info")
+  read      Boolean  @default(false)
+  actionUrl String?
+  createdAt DateTime @default(now())
+
+  @@map("notifications")
+}
+
+model Report {
+  id          String       @id @default(cuid())
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  hackathonId String
+  hackathon   Hackathon    @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  reason      String
+  description String?
+  status      ReportStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+
+  @@map("reports")
+}

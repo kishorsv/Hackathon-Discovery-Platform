@@ -36,6 +36,9 @@ interface NavbarProps {
   onSelectEventById?: (id: string) => void;
   onQuickFilter?: (filterType: 'organizer' | 'mode', value: string) => void;
   onFocusSearch?: () => void;
+  currentUser?: any;
+  onOpenAuthModal?: () => void;
+  onLogout?: () => void;
 }
 
 export const CITIES_LIST = [
@@ -64,6 +67,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectEventById,
   onQuickFilter,
   onFocusSearch,
+  currentUser,
+  onOpenAuthModal,
+  onLogout,
 }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
@@ -417,17 +423,34 @@ export const Navbar: React.FC<NavbarProps> = ({
             </AnimatePresence>
           </div>
 
-          {/* User Profile Avatar */}
-          <button
-            id="user-profile-header-btn"
-            onClick={() => setActiveTab('dashboard')}
-            className="flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-200 transition-all text-xs font-semibold"
-          >
-            <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center text-[11px] font-bold text-white shadow-md shadow-cyan-500/20">
-              <User className="w-3.5 h-3.5" />
+          {/* User Profile Avatar / Sign In Button */}
+          {currentUser ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                id="user-profile-header-btn"
+                onClick={onOpenAuthModal}
+                className="flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/15 text-slate-200 transition-all text-xs font-semibold group"
+                title="Manage Account"
+              >
+                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center text-[11px] font-bold text-white shadow-md shadow-cyan-500/20 uppercase">
+                  {currentUser.name ? currentUser.name[0] : 'U'}
+                </div>
+                <span className="hidden sm:inline font-bold text-white">{currentUser.name.split(' ')[0]}</span>
+                <span className="hidden md:inline px-1.5 py-0.2 text-[9px] font-black uppercase rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  {currentUser.role}
+                </span>
+              </button>
             </div>
-            <span className="hidden sm:inline">Kishu</span>
-          </button>
+          ) : (
+            <button
+              id="user-signin-btn"
+              onClick={onOpenAuthModal}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white transition-all text-xs font-bold shadow-md shadow-indigo-600/30"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </button>
+          )}
 
           {/* Mobile Hamburger Button */}
           <button

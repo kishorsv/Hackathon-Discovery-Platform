@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
   Plus, 
@@ -13,10 +13,20 @@ import {
   ExternalLink, 
   Check, 
   Sparkles, 
-  Layers
+  Layers,
+  FileSpreadsheet,
+  Download,
+  Upload,
+  BarChart3,
+  Users,
+  Flag,
+  Calendar,
+  IndianRupee,
+  MapPin
 } from 'lucide-react';
 import { Hackathon, IngestionSource, VerificationStatus } from '../types';
 import { formatCurrency, formatDate, triggerConfetti } from '../utils/formatters';
+import { adminApi } from '../services/api';
 
 interface AdminHubProps {
   hackathons: Hackathon[];
@@ -26,6 +36,7 @@ interface AdminHubProps {
   onDeleteHackathon: (id: string) => void;
   onSyncSources: () => void;
   isSyncing: boolean;
+  currentUser?: any;
 }
 
 export const AdminHub: React.FC<AdminHubProps> = ({
@@ -36,10 +47,28 @@ export const AdminHub: React.FC<AdminHubProps> = ({
   onDeleteHackathon,
   onSyncSources,
   isSyncing,
+  currentUser,
 }) => {
-  const [activeTab, setActiveTab] = useState<'listings' | 'create' | 'sources'>('listings');
+  const [activeTab, setActiveTab] = useState<'listings' | 'analytics' | 'create' | 'import' | 'users' | 'reports'>('listings');
   const [filterVerification, setFilterVerification] = useState<string>('All');
   
+  // Analytics state
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+
+  // Users state
+  const [adminUsers, setAdminUsers] = useState<any[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+
+  // Reports state
+  const [reports, setReports] = useState<any[]>([]);
+  const [loadingReports, setLoadingReports] = useState(false);
+
+  // CSV Import State
+  const [csvText, setCsvText] = useState('');
+  const [importStatus, setImportStatus] = useState<any>(null);
+  const [isImporting, setIsImporting] = useState(false);
+
   // New Hackathon Form
   const [title, setTitle] = useState('');
   const [organizer, setOrganizer] = useState('');
@@ -54,13 +83,74 @@ export const AdminHub: React.FC<AdminHubProps> = ({
   const [description, setDescription] = useState('');
   const [verifiedStatus, setVerifiedStatus] = useState<VerificationStatus>('Verified');
 
-  const filteredHackathons = hackathons.filter((h) => {
-    if (filterVerification === 'All') return true;
-    return h.verified === filterVerification;
-  });
+  useEffect(() => {
+    if (activeTab === 'analytics') {
+      fetchAnalytics();
+    } else if (activeTab === 'users') {
+      fetchUsers();
+    } else if (activeTab === 'reports') {
+      fetchReports();
+    }
+  }, [activeTab]);
 
-  const verifiedCount = hackathons.filter((h) => h.verified === 'Verified').length;
-  const totalPrizeSum = hackathons.reduce((acc, h) => acc + h.prizePool, 0);
+  const fetchAnalytics = async () => {
+    setLoadingAnalytics(true);
+    try {
+      const data = await adminApi.getAnalytics();
+      setAnalytics(data);
+    } catch (err) {
+      console.error('Analytics fetch error:', err);
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  };
+
+  const fetchUsers = async () => {
+    setLoadingUsers(true);
+    try {
+      const data = await adminApi.getUsers();
+      setAdminUsers(data);
+    } catch (err) {
+      console.error('Users fetch error:', err);
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const fetchReports = async () => {
+    setLoadingReports(true);
+    try {
+      const data = await adminApi.getReports();
+      setReports(data);
+    } catch (err) {
+      console.error('Reports fetch error:', err);
+    } finally {
+      setLoadingReports(false);
+    }
+  };
+
+  const handleCsvImport = async () => {
+    if (!csvText.trim()) return;
+    setIsImporting(true);
+    setImportStatus(null);
+    try {
+      const res = await adminApi.importCsv(csvText);
+      setImportStatus({
+        success: true,
+        message: res.message,
+        details: res.data,
+      });
+      triggerConfetti();
+      onSyncSources();
+    } catch (err: any) {
+      setImportStatus({
+        success: false,
+        message: err.message || 'CSV Import failed. Check format.',
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,6 +189,14 @@ export const AdminHub: React.FC<AdminHubProps> = ({
     setDescription('');
   };
 
+  const filteredHackathons = hackathons.filter((h) => {
+    if (filterVerification === 'All') return true;
+    return h.verified === filterVerification;
+  });
+
+  const verifiedCount = hackathons.filter((h) => h.verified === 'Verified').length;
+  const totalPrizeSum = hackathons.reduce((acc, h) => acc + h.prizePool, 0);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       
@@ -109,20 +207,31 @@ export const AdminHub: React.FC<AdminHubProps> = ({
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>Admin Curation & Ingestion Hub</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Event Verification & Feed Operations</h2>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Event Operations & Verification Engine</h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-            Audit scraped ingestion feeds, verify organizer authenticity, and publish official hackathons.
+            Audit scraped ingestion feeds, verify organizer authenticity, manage database records, and monitor platform health.
           </p>
         </div>
 
-        <button
-          onClick={onSyncSources}
-          disabled={isSyncing}
-          className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg shadow-indigo-600/30 transition-all shrink-0"
-        >
-          <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-          <span>{isSyncing ? 'Ingesting External Feeds...' : 'Sync Ingestion Feeds'}</span>
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <a
+            href={adminApi.getExportCsvUrl()}
+            download
+            className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs flex items-center gap-2 transition-all border border-white/10 shadow"
+          >
+            <Download className="w-4 h-4 text-cyan-400" />
+            <span>Export CSV</span>
+          </a>
+
+          <button
+            onClick={onSyncSources}
+            disabled={isSyncing}
+            className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-lg shadow-indigo-600/30 transition-all shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Ingesting External Feeds...' : 'Sync Ingestion Feeds'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Metrics Row */}
@@ -140,16 +249,16 @@ export const AdminHub: React.FC<AdminHubProps> = ({
           <p className="text-2xl font-black text-amber-300 mt-1">{formatCurrency(totalPrizeSum)}</p>
         </div>
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-white/10">
-          <p className="text-[11px] text-cyan-400 font-bold uppercase">Live Ingestion Feeds</p>
+          <p className="text-[11px] text-cyan-400 font-bold uppercase">Active Ingestion Sources</p>
           <p className="text-2xl font-black text-cyan-300 mt-1">{sources.length}</p>
         </div>
       </div>
 
-      {/* Admin Tabs */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+      {/* Admin Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-white/10 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('listings')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
             activeTab === 'listings'
               ? 'bg-indigo-600/30 text-indigo-300 border border-indigo-500/40'
               : 'text-slate-400 hover:text-white'
@@ -159,27 +268,63 @@ export const AdminHub: React.FC<AdminHubProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveTab('create')}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-            activeTab === 'create'
+          onClick={() => setActiveTab('analytics')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            activeTab === 'analytics'
               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Publish New Event</span>
+          <BarChart3 className="w-3.5 h-3.5" />
+          <span>Real-time Analytics</span>
         </button>
 
         <button
-          onClick={() => setActiveTab('sources')}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-            activeTab === 'sources'
+          onClick={() => setActiveTab('create')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            activeTab === 'create'
+              ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Publish Event</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('import')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            activeTab === 'import'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          <span>Bulk CSV Import</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('users')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            activeTab === 'users'
               ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Database className="w-3.5 h-3.5" />
-          <span>Scraping Feeds & Connectors</span>
+          <Users className="w-3.5 h-3.5" />
+          <span>User Directory</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('reports')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            activeTab === 'reports'
+              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Flag className="w-3.5 h-3.5" />
+          <span>Moderation & Reports</span>
         </button>
       </div>
 
@@ -218,7 +363,7 @@ export const AdminHub: React.FC<AdminHubProps> = ({
                       </span>
                     </div>
                     <p className="text-slate-400 text-[11px] mt-0.5">
-                      {h.organizer} • {h.city} • Prize: {formatCurrency(h.prizePool, h.currency)} • Source: {h.source}
+                      {h.organizer} • {h.city} • Prize: {formatCurrency(h.prizePool, h.currency)} • Clicks: {h.clickCount || 0}
                     </p>
                   </div>
                 </div>
@@ -260,7 +405,86 @@ export const AdminHub: React.FC<AdminHubProps> = ({
         </div>
       )}
 
-      {/* TAB 2: CREATE NEW EVENT */}
+      {/* TAB 2: REAL-TIME ANALYTICS */}
+      {activeTab === 'analytics' && (
+        <div className="space-y-6">
+          {loadingAnalytics ? (
+            <div className="p-12 text-center text-slate-400 animate-pulse">Calculating database metrics...</div>
+          ) : analytics ? (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+                  <p className="text-xs text-slate-400 font-bold uppercase">Total Registered Users</p>
+                  <p className="text-3xl font-black text-white mt-1">{analytics.totalUsers}</p>
+                </div>
+                <div className="p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+                  <p className="text-xs text-emerald-400 font-bold uppercase">Saved Bookmarks</p>
+                  <p className="text-3xl font-black text-emerald-300 mt-1">{analytics.savedHackathonsCount}</p>
+                </div>
+                <div className="p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+                  <p className="text-xs text-cyan-400 font-bold uppercase">Active Team Listings</p>
+                  <p className="text-3xl font-black text-cyan-300 mt-1">{analytics.activeTeamsCount}</p>
+                </div>
+                <div className="p-5 rounded-2xl bg-slate-900/80 border border-white/10">
+                  <p className="text-xs text-purple-400 font-bold uppercase">AI Match Invocations</p>
+                  <p className="text-3xl font-black text-purple-300 mt-1">{analytics.aiInvocationsCount}</p>
+                </div>
+              </div>
+
+              {/* City Breakdown Breakdown Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="p-6 rounded-3xl bg-slate-900/80 border border-white/10 space-y-4">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-cyan-400" />
+                    <span>Regional Event Distribution</span>
+                  </h4>
+                  <div className="space-y-2">
+                    {Object.entries(analytics.cityBreakdown || {}).map(([city, count]: any) => (
+                      <div key={city} className="flex items-center justify-between text-xs">
+                        <span className="text-slate-300">{city}</span>
+                        <div className="flex items-center gap-2">
+                          <div className="w-32 h-2 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-cyan-500 rounded-full"
+                              style={{ width: `${Math.min(100, (count / (analytics.totalHackathons || 1)) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="font-bold text-white w-6 text-right">{count}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-6 rounded-3xl bg-slate-900/80 border border-white/10 space-y-4">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-indigo-400" />
+                    <span>Top In-Demand Technology Tracks</span>
+                  </h4>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {Object.entries(analytics.technologyBreakdown || {}).map(([tech, count]: any) => (
+                      <div key={tech} className="flex items-center justify-between text-xs">
+                        <span className="text-slate-300">{tech}</span>
+                        <div className="flex items-center gap-2">
+                          <div className="w-32 h-2 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-indigo-500 rounded-full"
+                              style={{ width: `${Math.min(100, (count / 10) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="font-bold text-white w-6 text-right">{count}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* TAB 3: CREATE NEW EVENT */}
       {activeTab === 'create' && (
         <form onSubmit={handleCreateSubmit} className="max-w-2xl bg-slate-900/80 border border-white/10 p-6 sm:p-8 rounded-3xl space-y-4 text-xs text-slate-200">
           <h3 className="text-base font-bold text-white mb-2">Publish New Hackathon Listing</h3>
@@ -298,13 +522,24 @@ export const AdminHub: React.FC<AdminHubProps> = ({
                 onChange={(e) => setOrganizerType(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
               >
-                <option value="Government">Government</option>
                 <option value="Company">Company</option>
-                <option value="University">University</option>
+                <option value="Government">Government</option>
                 <option value="College">College</option>
+                <option value="University">University</option>
                 <option value="Startup">Startup</option>
                 <option value="Community">Community</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1">City Hub</label>
+              <input
+                type="text"
+                required
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
+              />
             </div>
 
             <div>
@@ -319,116 +554,224 @@ export const AdminHub: React.FC<AdminHubProps> = ({
                 <option value="Hybrid">Hybrid</option>
               </select>
             </div>
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block font-semibold text-slate-300 mb-1">City</label>
+              <label className="block font-semibold text-slate-300 mb-1">Prize Pool (INR)</label>
               <input
-                type="text"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
+                type="number"
+                required
+                value={prizePool}
+                onChange={(e) => setPrizePool(Number(e.target.value))}
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1">Event Date</label>
+              <input
+                type="date"
+                required
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1">Registration Deadline</label>
+              <input
+                type="datetime-local"
+                required
+                value={deadline.substring(0, 16)}
+                onChange={(e) => setDeadline(new Date(e.target.value).toISOString())}
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Prize Pool (₹ INR)</label>
-              <input
-                type="number"
-                value={prizePool}
-                onChange={(e) => setPrizePool(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Registration Deadline (ISO)</label>
-              <input
-                type="text"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
-              />
-            </div>
-          </div>
-
           <div>
-            <label className="block font-semibold text-slate-300 mb-1">Official Registration Portal URL</label>
+            <label className="block font-semibold text-slate-300 mb-1">Registration URL</label>
             <input
               type="url"
               required
               value={registrationUrl}
               onChange={(e) => setRegistrationUrl(e.target.value)}
+              placeholder="https://official-portal.com/register"
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
             />
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-300 mb-1">Technologies (Comma separated)</label>
+            <label className="block font-semibold text-slate-300 mb-1">Technologies (comma separated)</label>
             <input
               type="text"
               value={techString}
               onChange={(e) => setTechString(e.target.value)}
+              placeholder="AI/ML, Web Development, Cloud, Rust"
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
             />
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-300 mb-1">Description & Problem Tracks</label>
+            <label className="block font-semibold text-slate-300 mb-1">Event Description</label>
             <textarea
-              rows={3}
               required
+              rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white resize-none"
+              placeholder="Detailed description of hackathon tracks, mentors, prizes, and venue details..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-white"
             />
           </div>
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-blue-600/30 cursor-pointer"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-cyan-500/20 transition-all mt-4"
           >
-            Publish Verified Hackathon
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Publish to HackSphere Global Feed</span>
           </button>
         </form>
       )}
 
-      {/* TAB 3: DATA INGESTION FEEDS & SCRAPERS */}
-      {activeTab === 'sources' && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 flex items-center justify-between">
+      {/* TAB 4: BULK CSV IMPORT */}
+      {activeTab === 'import' && (
+        <div className="max-w-3xl bg-slate-900/80 border border-white/10 p-6 sm:p-8 rounded-3xl space-y-6 text-xs text-slate-200">
+          <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-white">Aggregator Connectors & Ingestion Pipeline</h3>
-              <p className="text-xs text-slate-400 mt-0.5">Automated synchronization with national portals and developer communities.</p>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <span>Bulk CSV Hackathon Importer</span>
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Paste RFC 4180 CSV rows to parse, deduplicate, and ingest multiple hackathons in bulk.
+              </p>
             </div>
             <button
-              onClick={onSyncSources}
-              disabled={isSyncing}
-              className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5"
+              onClick={() => {
+                setCsvText(`title,organizer,organizerType,city,mode,startDate,endDate,registrationDeadline,prizePool,eligibility,registrationUrl\n"NextGen Autonomous Hackathon","Govt Innovation Lab","Government","Bengaluru","Offline","2026-06-10","2026-06-12","2026-06-01T23:59:59Z",750000,"College students","https://devfolio.co/nextgen"\n"FinTech Cloud Shield 2026","HDFC Bank","Company","Mumbai","Hybrid","2026-07-01","2026-07-03","2026-06-20T23:59:59Z",1200000,"Open to all","https://unstop.com/fintech"`);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-[11px] border border-white/10"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>Poll All Feeds</span>
+              Load Sample CSV Template
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {sources.map((src) => (
-              <div key={src.id} className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-white">{src.name}</h4>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    {src.status}
-                  </span>
+          <div>
+            <textarea
+              rows={8}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              placeholder={`title,organizer,organizerType,city,mode,startDate,endDate,registrationDeadline,prizePool,eligibility,registrationUrl\n"My Hackathon","Tech Org","Company","Bengaluru","Offline","2026-06-01","2026-06-02","2026-05-25T23:59:59Z",500000,"Open to all","https://devfolio.co/myhack"`}
+              className="w-full p-4 rounded-2xl bg-slate-950 border border-white/10 font-mono text-xs text-slate-200 focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+
+          {importStatus && (
+            <div
+              className={`p-4 rounded-2xl text-xs flex items-start gap-3 ${
+                importStatus.success
+                  ? 'bg-emerald-950/50 border border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-950/50 border border-rose-500/30 text-rose-300'
+              }`}
+            >
+              {importStatus.success ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
+              <div>
+                <p className="font-bold">{importStatus.message}</p>
+                {importStatus.details && (
+                  <p className="text-[11px] mt-1 text-slate-300">
+                    Inserted: {importStatus.details.insertedCount} | Skipped Duplicates: {importStatus.details.skippedDuplicates}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          <button
+            onClick={handleCsvImport}
+            disabled={isImporting || !csvText.trim()}
+            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg shadow-emerald-600/20"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{isImporting ? 'Processing & Validating CSV...' : 'Ingest & Verify CSV Rows'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* TAB 5: USER DIRECTORY */}
+      {activeTab === 'users' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-400" />
+              <span>Registered Users & Platform Credentials</span>
+            </h3>
+            <span className="text-xs text-slate-400">{adminUsers.length} total active profiles</span>
+          </div>
+
+          <div className="divide-y divide-white/10 rounded-2xl bg-slate-900/80 border border-white/10 overflow-hidden text-xs">
+            {adminUsers.map((u) => (
+              <div key={u.id} className="p-4 flex items-center justify-between gap-4 hover:bg-white/5 transition-colors">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center font-bold text-white uppercase text-sm">
+                    {u.name[0]}
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-white flex items-center gap-2">
+                      {u.name}
+                      <span className="px-2 py-0.2 rounded-full text-[10px] bg-white/10 text-slate-300 font-semibold">
+                        {u.role}
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-slate-400">{u.email} • {u.college || u.city || 'India'}</p>
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-400 font-mono truncate">{src.url}</p>
-                <div className="pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-300">
-                  <span>Synced: {src.itemsSynced} events</span>
-                  <span className="text-slate-400">Freq: {src.frequency}</span>
+
+                <div className="flex items-center gap-1.5 flex-wrap max-w-xs justify-end">
+                  {(u.skills || []).slice(0, 3).map((s: string) => (
+                    <span key={s} className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 text-[10px]">
+                      {s}
+                    </span>
+                  ))}
                 </div>
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* TAB 6: REPORTS & MODERATION */}
+      {activeTab === 'reports' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Flag className="w-4 h-4 text-rose-400" />
+              <span>Community Reports & Moderation Queue</span>
+            </h3>
+            <span className="text-xs text-slate-400">{reports.length} reports logged</span>
+          </div>
+
+          {reports.length === 0 ? (
+            <div className="p-12 text-center text-slate-400 rounded-2xl bg-slate-900/80 border border-white/10">
+              No pending abuse or safety reports. All listings clear.
+            </div>
+          ) : (
+            <div className="divide-y divide-white/10 rounded-2xl bg-slate-900/80 border border-white/10 overflow-hidden text-xs">
+              {reports.map((r) => (
+                <div key={r.id} className="p-4 flex items-center justify-between gap-4 hover:bg-white/5 transition-colors">
+                  <div>
+                    <h4 className="font-bold text-white">{r.reason}</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Hackathon ID: {r.hackathonId} • {r.description || 'No additional description'}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 font-semibold text-xs border border-amber-500/30">
+                    {r.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

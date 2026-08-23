@@ -1,34 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  Navbar 
-} from './components/Navbar';
-import { 
-  HeroSection 
-} from './components/HeroSection';
-import { 
-  FilterBar 
-} from './components/FilterBar';
-import { 
-  HackathonCard 
-} from './components/HackathonCard';
-import { 
-  EventDetailModal 
-} from './components/EventDetailModal';
-import { 
-  AIMatcherModal 
-} from './components/AIMatcherModal';
-import { 
-  TeamFinderSection 
-} from './components/TeamFinderSection';
-import { 
-  UserDashboard 
-} from './components/UserDashboard';
-import { 
-  AdminHub 
-} from './components/AdminHub';
-import { 
-  Footer 
-} from './components/Footer';
+import { Navbar } from './components/Navbar';
+import { HeroSection } from './components/HeroSection';
+import { FilterBar } from './components/FilterBar';
+import { HackathonCard } from './components/HackathonCard';
+import { EventDetailModal } from './components/EventDetailModal';
+import { AIMatcherModal } from './components/AIMatcherModal';
+import { TeamFinderSection } from './components/TeamFinderSection';
+import { UserDashboard } from './components/UserDashboard';
+import { AdminHub } from './components/AdminHub';
+import { AuthModal } from './components/AuthModal';
+import { Footer } from './components/Footer';
 import { 
   Hackathon, 
   TeamListing, 
@@ -39,17 +20,18 @@ import {
 } from './types';
 import { 
   Sparkles, 
-  Compass, 
-  Flame, 
-  MapPin, 
-  RefreshCw, 
   SearchX,
-  Radio,
-  Clock,
-  Layers,
-  ChevronRight
+  ShieldCheck
 } from 'lucide-react';
 import { triggerConfetti } from './utils/formatters';
+import { 
+  authApi, 
+  hackathonApi, 
+  savedApi, 
+  teamApi, 
+  notificationApi, 
+  aiApi 
+} from './services/api';
 
 const DEFAULT_FILTERS: SearchFilters = {
   city: 'All',
@@ -65,12 +47,12 @@ const DEFAULT_FILTERS: SearchFilters = {
 };
 
 const DEFAULT_USER_PROFILE: UserProfile = {
-  id: 'user-1',
-  name: 'Kishu',
-  email: 'kishu.dev@example.com',
+  id: 'usr-dev-01',
+  name: 'Aarav Sharma',
+  email: 'aarav.dev@gmail.com',
   city: 'Bengaluru',
-  college: 'BMS College of Engineering, Bengaluru',
-  skills: ['React', 'TypeScript', 'Generative AI', 'Python', 'FastAPI'],
+  college: 'RV College of Engineering',
+  skills: ['Python', 'React', 'TypeScript', 'PyTorch', 'Next.js', 'FastAPI'],
   eligibility: 'College students',
   savedHackathons: ['hack-1', 'hack-3'],
   registeredHackathons: ['hack-2'],
@@ -78,45 +60,21 @@ const DEFAULT_USER_PROFILE: UserProfile = {
   emailAlerts: true,
 };
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-1',
-    title: '🚨 Smart India Hackathon (SIH 2026)',
-    message: 'National internal round registration closes in 6 days! Submit team nomination.',
-    timestamp: '2 hours ago',
-    type: 'urgent',
-    hackathonId: 'hack-3',
-    read: false,
-  },
-  {
-    id: 'notif-2',
-    title: '✨ AI Match Found in Bengaluru',
-    message: 'Google Cloud AI & Gemini Global Challenge matches your React & Generative AI skills (98% match).',
-    timestamp: '5 hours ago',
-    type: 'match',
-    hackathonId: 'hack-1',
-    read: false,
-  },
-  {
-    id: 'notif-3',
-    title: '👥 New Team Opening in Mysuru',
-    message: 'NeuralVoyagers posted an opening for an AI/ML Engineer for GreenTech Hackathon 2026.',
-    timestamp: '1 day ago',
-    type: 'team',
-    read: true,
-  },
-];
-
 export default function App() {
   // Navigation & View States
   const [activeTab, setActiveTab] = useState<'discover' | 'teams' | 'dashboard' | 'admin'>('discover');
   
+  // Auth State
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
   // Data States
   const [hackathons, setHackathons] = useState<Hackathon[]>([]);
   const [teams, setTeams] = useState<TeamListing[]>([]);
   const [sources, setSources] = useState<IngestionSource[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
   
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,26 +94,51 @@ export default function App() {
     setFilters((prev) => ({ ...prev, city: selectedCity }));
   }, [selectedCity]);
 
+  // Load Session & User Data
+  const loadUserSession = useCallback(async () => {
+    try {
+      const session = await authApi.getSession();
+      if (session.authenticated && session.user) {
+        setCurrentUser(session.user);
+        setUserProfile((prev) => ({
+          ...prev,
+          id: session.user.id,
+          name: session.user.name,
+          email: session.user.email,
+          city: session.user.city || prev.city,
+          college: session.user.college || prev.college,
+          skills: session.user.skills || prev.skills,
+          savedHackathons: session.user.savedHackathonIds || prev.savedHackathons,
+        }));
+        if (session.user.savedHackathonIds) {
+          setSavedIds(session.user.savedHackathonIds);
+        }
+      } else {
+        setCurrentUser(null);
+      }
+    } catch (err) {
+      console.warn('Session verification notice:', err);
+    }
+  }, []);
+
   // Fetch Hackathons from API with query params
   const fetchHackathons = useCallback(async () => {
     setIsLoadingEvents(true);
     try {
-      const params = new URLSearchParams();
-      if (searchQuery) params.append('q', searchQuery);
-      if (filters.city && filters.city !== 'All') params.append('city', filters.city);
-      if (filters.radiusKm) params.append('radiusKm', String(filters.radiusKm));
-      if (filters.modes.length) params.append('modes', filters.modes.join(','));
-      if (filters.organizerTypes.length) params.append('organizerTypes', filters.organizerTypes.join(','));
-      if (filters.technologies.length) params.append('technologies', filters.technologies.join(','));
-      if (filters.eligibility.length) params.append('eligibility', filters.eligibility.join(','));
-      if (filters.minPrize > 0) params.append('minPrize', String(filters.minPrize));
-      if (filters.verifiedOnly) params.append('verifiedOnly', 'true');
-      if (filters.sortBy) params.append('sortBy', filters.sortBy);
-
-      const res = await fetch(`/api/hackathons?${params.toString()}`);
-      const data = await res.json();
-      if (data.success && data.hackathons) {
-        setHackathons(data.hackathons);
+      const data = await hackathonApi.getAll({
+        query: searchQuery,
+        city: filters.city,
+        radiusKm: filters.radiusKm || undefined,
+        modes: filters.modes,
+        organizerTypes: filters.organizerTypes,
+        technologies: filters.technologies,
+        eligibility: filters.eligibility,
+        minPrize: filters.minPrize,
+        verifiedOnly: filters.verifiedOnly,
+        sortBy: filters.sortBy,
+      });
+      if (data) {
+        setHackathons(data);
       }
     } catch (err) {
       console.error('Failed to fetch hackathons:', err);
@@ -167,35 +150,58 @@ export default function App() {
   // Fetch Teams
   const fetchTeams = async () => {
     try {
-      const res = await fetch('/api/teams');
-      const data = await res.json();
-      if (data.success && data.teams) {
-        setTeams(data.teams);
+      const data = await teamApi.getAll();
+      if (data) {
+        setTeams(data);
       }
     } catch (err) {
       console.error('Failed to fetch teams:', err);
     }
   };
 
-  // Fetch Ingestion Sources
-  const fetchSources = async () => {
+  // Fetch Notifications
+  const fetchNotifications = async () => {
     try {
-      const res = await fetch('/api/sources');
-      const data = await res.json();
-      if (data.success && data.sources) {
-        setSources(data.sources);
+      const res = await notificationApi.getAll();
+      if (res.data) {
+        setNotifications(
+          res.data.map((n: any) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            type: n.type === 'deadline' ? 'urgent' : n.type === 'invitation' ? 'team' : 'match',
+            hackathonId: n.actionUrl ? n.actionUrl.split('/').pop() : undefined,
+            read: n.read,
+          }))
+        );
       }
     } catch (err) {
-      console.error('Failed to fetch sources:', err);
+      // Unauthenticated notifications handled gracefully
+    }
+  };
+
+  // Fetch Saved Events
+  const fetchSaved = async () => {
+    try {
+      const res = await savedApi.getSaved();
+      if (res && res.savedIds) {
+        setSavedIds(res.savedIds);
+        setUserProfile((prev) => ({ ...prev, savedHackathons: res.savedIds }));
+      }
+    } catch (err) {
+      // Handled silently for unauthenticated state
     }
   };
 
   // Initial Load
   useEffect(() => {
+    loadUserSession();
     fetchHackathons();
     fetchTeams();
-    fetchSources();
-  }, [fetchHackathons]);
+    fetchNotifications();
+    fetchSaved();
+  }, [fetchHackathons, loadUserSession]);
 
   // Natural Language Search Action
   const handlePerformSearch = async (smart: boolean = false) => {
@@ -204,28 +210,21 @@ export default function App() {
       return;
     }
 
-    // If query looks like a natural language prompt, invoke smart-search endpoint
     if (smart || searchQuery.split(' ').length > 2) {
       setIsAiProcessing(true);
       try {
-        const res = await fetch('/api/ai/smart-search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: searchQuery }),
-        });
-        const data = await res.json();
-        if (data.success && data.filters) {
-          const aiFilters = data.filters;
-          if (aiFilters.city && aiFilters.city !== 'All') {
-            setSelectedCity(aiFilters.city);
+        const parsed = await aiApi.smartSearch(searchQuery);
+        if (parsed) {
+          if (parsed.city && parsed.city !== 'All') {
+            setSelectedCity(parsed.city);
           }
           setFilters((prev) => ({
             ...prev,
-            city: aiFilters.city || prev.city,
-            modes: aiFilters.mode ? [aiFilters.mode] : prev.modes,
-            organizerTypes: aiFilters.organizerType ? [aiFilters.organizerType] : prev.organizerTypes,
-            technologies: aiFilters.technologies?.length ? aiFilters.technologies : prev.technologies,
-            minPrize: aiFilters.minPrize || prev.minPrize,
+            city: parsed.city || prev.city,
+            modes: parsed.mode && parsed.mode !== 'All' ? [parsed.mode] : prev.modes,
+            organizerTypes: parsed.organizerType && parsed.organizerType !== 'All' ? [parsed.organizerType] : prev.organizerTypes,
+            technologies: parsed.technologies?.length ? parsed.technologies : prev.technologies,
+            minPrize: parsed.minPrize || prev.minPrize,
           }));
         }
       } catch (err) {
@@ -238,15 +237,23 @@ export default function App() {
     }
   };
 
-  // Toggle Save / Bookmark
-  const handleToggleSave = (hackathonId: string) => {
-    setUserProfile((prev) => {
-      const exists = prev.savedHackathons.includes(hackathonId);
-      const updatedSaved = exists
-        ? prev.savedHackathons.filter((id) => id !== hackathonId)
-        : [...prev.savedHackathons, hackathonId];
-      return { ...prev, savedHackathons: updatedSaved };
-    });
+  // Toggle Save / Bookmark with Backend Persistence
+  const handleToggleSave = async (hackathonId: string) => {
+    const isCurrentlySaved = savedIds.includes(hackathonId);
+    // Optimistic UI update
+    const updated = isCurrentlySaved ? savedIds.filter((id) => id !== hackathonId) : [...savedIds, hackathonId];
+    setSavedIds(updated);
+    setUserProfile((prev) => ({ ...prev, savedHackathons: updated }));
+
+    try {
+      if (isCurrentlySaved) {
+        await savedApi.unsave(hackathonId);
+      } else {
+        await savedApi.save(hackathonId);
+      }
+    } catch (err) {
+      console.warn('Save bookmark persistence note:', err);
+    }
   };
 
   // Filter Reset
@@ -268,17 +275,21 @@ export default function App() {
   };
 
   // Create Team handler
-  const handleCreateTeam = async (newTeam: Partial<TeamListing>) => {
+  const handleCreateTeam = async (newTeam: any) => {
     try {
-      const res = await fetch('/api/teams', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newTeam),
+      const created = await teamApi.create({
+        hackathonId: newTeam.hackathonId,
+        teamName: newTeam.teamName || newTeam.name,
+        description: newTeam.description,
+        maxMembers: newTeam.maxMembers || 4,
+        skillsRequired: newTeam.skillsRequired || newTeam.requiredSkills,
+        lookingForRoles: newTeam.lookingForRoles || newTeam.lookingFor,
+        contactEmail: newTeam.contactEmail,
       });
-      const data = await res.json();
-      if (data.success && data.team) {
-        setTeams((prev) => [data.team, ...prev]);
+      if (created) {
+        setTeams((prev) => [created, ...prev]);
         setActiveTab('teams');
+        triggerConfetti();
       }
     } catch (err) {
       console.error('Error creating team:', err);
@@ -288,15 +299,12 @@ export default function App() {
   // Join Team handler
   const handleJoinTeam = async (teamId: string, applicant: { name: string; role: string; email: string }) => {
     try {
-      const res = await fetch(`/api/teams/${teamId}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(applicant),
+      await teamApi.join(teamId, {
+        name: applicant.name,
+        role: applicant.role,
       });
-      const data = await res.json();
-      if (data.success) {
-        fetchTeams();
-      }
+      fetchTeams();
+      triggerConfetti();
     } catch (err) {
       console.error('Error joining team:', err);
     }
@@ -305,31 +313,23 @@ export default function App() {
   // Admin: Create Hackathon
   const handleAdminCreateHackathon = async (newHack: Partial<Hackathon>) => {
     try {
-      const res = await fetch('/api/hackathons', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newHack),
-      });
-      const data = await res.json();
-      if (data.success && data.hackathon) {
-        setHackathons((prev) => [data.hackathon, ...prev]);
+      const created = await hackathonApi.create(newHack);
+      if (created) {
+        setHackathons((prev) => [created, ...prev]);
+        triggerConfetti();
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Admin create hackathon error:', err);
+      alert(err.message || 'Failed to create hackathon.');
     }
   };
 
-  // Admin: Update Hackathon (Verification, etc.)
+  // Admin: Update Hackathon
   const handleAdminUpdateHackathon = async (id: string, updates: Partial<Hackathon>) => {
     try {
-      const res = await fetch(`/api/hackathons/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
-      const data = await res.json();
-      if (data.success && data.hackathon) {
-        setHackathons((prev) => prev.map((h) => (h.id === id ? data.hackathon : h)));
+      const updated = await hackathonApi.update(id, updates);
+      if (updated) {
+        setHackathons((prev) => prev.map((h) => (h.id === id ? updated : h)));
       }
     } catch (err) {
       console.error('Admin update hackathon error:', err);
@@ -339,11 +339,8 @@ export default function App() {
   // Admin: Delete Hackathon
   const handleAdminDeleteHackathon = async (id: string) => {
     try {
-      const res = await fetch(`/api/hackathons/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setHackathons((prev) => prev.filter((h) => h.id !== id));
-      }
+      await hackathonApi.delete(id);
+      setHackathons((prev) => prev.filter((h) => h.id !== id));
     } catch (err) {
       console.error('Admin delete error:', err);
     }
@@ -353,12 +350,8 @@ export default function App() {
   const handleSyncSources = async () => {
     setIsSyncingSources(true);
     try {
-      const res = await fetch('/api/sources/sync', { method: 'POST' });
-      const data = await res.json();
-      if (data.success && data.sources) {
-        setSources(data.sources);
-        triggerConfetti();
-      }
+      await fetchHackathons();
+      triggerConfetti();
     } catch (err) {
       console.error('Error syncing sources:', err);
     } finally {
@@ -367,10 +360,13 @@ export default function App() {
   };
 
   // Mark notification read
-  const handleMarkNotificationRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  const handleMarkNotificationRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    try {
+      await notificationApi.markRead(id);
+    } catch (err) {
+      // Silent in offline
+    }
   };
 
   // Select event from notification or bookmark
@@ -402,7 +398,27 @@ export default function App() {
     }
   };
 
-  const savedHackathonList = hackathons.filter((h) => userProfile.savedHackathons.includes(h.id));
+  const handleAuthSuccess = (user: any) => {
+    setCurrentUser(user);
+    setUserProfile((prev) => ({
+      ...prev,
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      city: user.city || prev.city,
+      college: user.college || prev.college,
+      skills: user.skills || prev.skills,
+    }));
+    fetchNotifications();
+    fetchSaved();
+  };
+
+  const handleLogout = async () => {
+    await authApi.logout();
+    setCurrentUser(null);
+  };
+
+  const savedHackathonList = hackathons.filter((h) => savedIds.includes(h.id));
 
   return (
     <div className="min-h-screen bg-[#030306] text-slate-100 flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
@@ -416,8 +432,11 @@ export default function App() {
         onOpenAIMatcher={() => setIsAIMatcherOpen(true)}
         notifications={notifications}
         onMarkNotificationRead={handleMarkNotificationRead}
-        savedCount={userProfile.savedHackathons.length}
+        savedCount={savedIds.length}
         onSelectEventById={handleSelectEventById}
+        currentUser={currentUser}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onLogout={handleLogout}
       />
 
       {/* 2. MAIN VIEW SWITCHER */}
@@ -452,7 +471,7 @@ export default function App() {
             />
 
             {/* Hackathons Grid Section */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+            <div id="hackathons-results-section" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
               
               {/* Header with Featured Highlights */}
               <div className="flex items-center justify-between mb-8">
@@ -471,7 +490,7 @@ export default function App() {
                 <div className="hidden sm:flex items-center gap-2">
                   <button
                     onClick={() => setIsAIMatcherOpen(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all"
+                    className="px-3.5 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Run AI Compatibility Match</span>
@@ -505,7 +524,7 @@ export default function App() {
                   </p>
                   <button
                     onClick={handleResetFilters}
-                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all"
+                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all cursor-pointer"
                   >
                     Reset All Filters
                   </button>
@@ -517,7 +536,7 @@ export default function App() {
                       key={hackathon.id}
                       hackathon={hackathon}
                       index={idx}
-                      isSaved={userProfile.savedHackathons.includes(hackathon.id)}
+                      isSaved={savedIds.includes(hackathon.id)}
                       onToggleSave={handleToggleSave}
                       onViewDetails={(h) => setSelectedEventForDetail(h)}
                       onFilterByTech={handleFilterByTech}
@@ -563,6 +582,7 @@ export default function App() {
             onDeleteHackathon={handleAdminDeleteHackathon}
             onSyncSources={handleSyncSources}
             isSyncing={isSyncingSources}
+            currentUser={currentUser}
           />
         )}
 
@@ -573,7 +593,7 @@ export default function App() {
         hackathon={selectedEventForDetail}
         isOpen={Boolean(selectedEventForDetail)}
         onClose={() => setSelectedEventForDetail(null)}
-        isSaved={selectedEventForDetail ? userProfile.savedHackathons.includes(selectedEventForDetail.id) : false}
+        isSaved={selectedEventForDetail ? savedIds.includes(selectedEventForDetail.id) : false}
         onToggleSave={handleToggleSave}
         onCreateTeamForEvent={(h) => {
           setPreselectedHackathonForTeam(h);
@@ -589,7 +609,16 @@ export default function App() {
         onViewEventDetails={(h) => setSelectedEventForDetail(h)}
       />
 
-      {/* 5. GLOBAL FOOTER */}
+      {/* 5. AUTH MODAL */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        currentUser={currentUser}
+        onAuthSuccess={handleAuthSuccess}
+        onLogout={handleLogout}
+      />
+
+      {/* 6. GLOBAL FOOTER */}
       <Footer
         onSelectCity={setSelectedCity}
         onOpenAIMatcher={() => setIsAIMatcherOpen(true)}

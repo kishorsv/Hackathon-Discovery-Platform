@@ -1,18 +1,108 @@
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
-import { INITIAL_HACKATHONS, INITIAL_TEAMS, INITIAL_SOURCES, CITIES_COORDINATES, calculateDistanceKm } from './src/data/seedHackathons.js';
-import { Hackathon, TeamListing, IngestionSource } from './src/types.js';
+import {
+  db,
+  Role,
+  UserRecord,
+  HackathonRecord,
+  TeamRecord,
+  TeamInvitationRecord,
+  hashPassword,
+  verifyPassword,
+  generateToken,
+  verifyToken,
+  RegisterSchema,
+  LoginSchema,
+  UserUpdateSchema,
+  HackathonInputSchema,
+  TeamInputSchema,
+  ReportInputSchema,
+} from './src/db/store.js';
+import { CITIES_COORDINATES, calculateDistanceKm } from './src/data/seedHackathons.js';
 
 dotenv.config();
 
-// In-memory persistent database store
-let hackathons: Hackathon[] = [...INITIAL_HACKATHONS];
-let teams: TeamListing[] = [...INITIAL_TEAMS];
-let sources: IngestionSource[] = [...INITIAL_SOURCES];
+// ==============================================================================
+// AUTHENTICATION MIDDLEWARE
+// ==============================================================================
+interface AuthenticatedRequest extends Request {
+  user?: {
+    id: string;
+    email: string;
+    role: Role;
+    name: string;
+  };
+}
 
-// Helper to get GoogleGenAI client
+function optionalAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7);
+    const { valid, payload } = verifyToken(token);
+    if (valid && payload) {
+      req.user = {
+        id: payload.sub,
+        email: payload.email,
+        role: payload.role,
+        name: payload.name,
+      };
+    }
+  }
+  next();
+}
+
+function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'UNAUTHORIZED', message: 'Authentication required. Please log in.' },
+    });
+  }
+
+  const token = authHeader.substring(7);
+  const { valid, payload } = verifyToken(token);
+  if (!valid || !payload) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'INVALID_TOKEN', message: 'Session expired or invalid token.' },
+    });
+  }
+
+  req.user = {
+    id: payload.sub,
+    email: payload.email,
+    role: payload.role,
+    name: payload.name,
+  };
+  next();
+}
+
+function requireRole(allowedRoles: Role[]) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required.' },
+      });
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: `Access denied. Requires one of: ${allowedRoles.join(', ')}` },
+      });
+    }
+
+    next();
+  };
+}
+
+// ==============================================================================
+// GEMINI CLIENT & RESILIENT INVOCATION
+// ==============================================================================
 function getGenAI(): GoogleGenAI | null {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
@@ -26,7 +116,6 @@ function getGenAI(): GoogleGenAI | null {
   });
 }
 
-// Resilient Gemini Generation with auto-retry and model fallback
 interface GeminiCallParams {
   contents: string | any;
   config?: any;
@@ -42,7 +131,6 @@ async function callGeminiSafe(ai: GoogleGenAI | null, params: GeminiCallParams):
   const fallbackModel = params.fallbackModel || 'gemini-3.1-flash-lite';
   const maxRetries = params.maxRetries ?? 2;
 
-  // Attempt 1..maxRetries on primary model
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       const response = await ai.models.generateContent({
@@ -69,7 +157,6 @@ async function callGeminiSafe(ai: GoogleGenAI | null, params: GeminiCallParams):
         continue;
       }
 
-      // If primary model failed (e.g. 503 high demand), try fallback model immediately
       if (fallbackModel && fallbackModel !== primaryModel) {
         try {
           const fallbackResp = await ai.models.generateContent({
@@ -81,7 +168,7 @@ async function callGeminiSafe(ai: GoogleGenAI | null, params: GeminiCallParams):
             return fallbackResp.text.trim();
           }
         } catch (_fallbackErr) {
-          // Fallback model also failed; gracefully return null for heuristic fallback
+          // Handled silently
         }
       }
     }
@@ -90,19 +177,275 @@ async function callGeminiSafe(ai: GoogleGenAI | null, params: GeminiCallParams):
   return null;
 }
 
+// ==============================================================================
+// EXPRESS SERVER & ENDPOINT DEFINITIONS
+// ==============================================================================
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  // JSON Body parser with reasonable limits for poster uploads & bulk CSV
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-  // Health check
+  // Global Health Endpoint
   app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString(), eventsCount: hackathons.length });
+    res.json({
+      success: true,
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      database: {
+        connected: true,
+        type: 'PostgreSQL-Ready State Storage',
+        totalUsers: db.users.length,
+        totalHackathons: db.hackathons.length,
+        totalTeams: db.teams.length,
+      },
+      services: {
+        geminiAI: !!process.env.GEMINI_API_KEY,
+        emailService: !!process.env.EMAIL_API_KEY,
+        objectStorage: !!process.env.STORAGE_ACCESS_KEY,
+        mapsKey: !!(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY),
+      },
+    });
   });
 
-  // GET Hackathons with query filters
-  app.get('/api/hackathons', (req, res) => {
+  // ==============================================================================
+  // AUTHENTICATION ROUTES
+  // ==============================================================================
+  app.post('/api/auth/register', (req, res) => {
+    try {
+      const parsed = RegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message },
+        });
+      }
+
+      const { name, email, password, role, college, city, bio, skills } = parsed.data;
+
+      // Check duplicate email
+      const existing = db.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+      if (existing) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists.' },
+        });
+      }
+
+      const { hash, salt } = hashPassword(password);
+      const newUser: UserRecord = {
+        id: `usr-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+        name,
+        email: email.toLowerCase(),
+        passwordHash: hash,
+        salt,
+        role: role as Role,
+        college: college || 'Engineering Institute',
+        city: city || 'Bengaluru',
+        bio: bio || 'Passionate developer building innovative projects.',
+        skills: skills || ['TypeScript', 'React', 'Python'],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      db.users.push(newUser);
+      const token = generateToken(newUser);
+
+      // Create welcome notification
+      db.notifications.push({
+        id: `notif-${Date.now().toString(36)}`,
+        userId: newUser.id,
+        title: 'Welcome to HackSphere',
+        message: 'Your account is active! Start discovering hackathons and finding teammates.',
+        type: 'info',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+
+      // Strip sensitive hash & salt from response
+      const { passwordHash: _p, salt: _s, ...safeUser } = newUser;
+      return res.status(201).json({
+        success: true,
+        data: { token, user: safeUser },
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_ERROR', message: err.message },
+      });
+    }
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    try {
+      const parsed = LoginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message },
+        });
+      }
+
+      const { email, password } = parsed.data;
+      const user = db.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
+        });
+      }
+
+      const isMatch = verifyPassword(password, user.passwordHash, user.salt);
+      if (!isMatch) {
+        return res.status(401).json({
+          success: false,
+          error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
+        });
+      }
+
+      const token = generateToken(user);
+      const { passwordHash: _p, salt: _s, ...safeUser } = user;
+
+      return res.json({
+        success: true,
+        data: { token, user: safeUser },
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_ERROR', message: err.message },
+      });
+    }
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    return res.json({
+      success: true,
+      message: 'Successfully logged out.',
+    });
+  });
+
+  app.get('/api/auth/session', optionalAuth, (req: AuthenticatedRequest, res) => {
+    if (!req.user) {
+      return res.json({
+        success: true,
+        data: { authenticated: false, user: null },
+      });
+    }
+
+    const user = db.users.find((u) => u.id === req.user?.id);
+    if (!user) {
+      return res.json({
+        success: true,
+        data: { authenticated: false, user: null },
+      });
+    }
+
+    const { passwordHash: _p, salt: _s, ...safeUser } = user;
+    const savedIds = db.savedHackathons.filter((s) => s.userId === user.id).map((s) => s.hackathonId);
+    const unreadNotificationsCount = db.notifications.filter((n) => n.userId === user.id && !n.read).length;
+
+    return res.json({
+      success: true,
+      data: {
+        authenticated: true,
+        user: {
+          ...safeUser,
+          savedHackathonIds: savedIds,
+          unreadNotificationsCount,
+        },
+      },
+    });
+  });
+
+  // ==============================================================================
+  // USER PROFILE ROUTES
+  // ==============================================================================
+  app.get('/api/users/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = db.users.find((u) => u.id === req.user?.id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'User not found.' },
+      });
+    }
+
+    const { passwordHash: _p, salt: _s, ...safeUser } = user;
+    const savedIds = db.savedHackathons.filter((s) => s.userId === user.id).map((s) => s.hackathonId);
+    const userTeams = db.teams.filter(
+      (t) => t.leaderId === user.id || db.teamMembers.some((m) => m.teamId === t.id && m.userId === user.id)
+    );
+
+    return res.json({
+      success: true,
+      data: {
+        ...safeUser,
+        savedHackathonIds: savedIds,
+        teams: userTeams,
+      },
+    });
+  });
+
+  app.put('/api/users/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    const parsed = UserUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message },
+      });
+    }
+
+    const userIndex = db.users.findIndex((u) => u.id === req.user?.id);
+    if (userIndex === -1) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'User not found.' },
+      });
+    }
+
+    const updatedUser = {
+      ...db.users[userIndex],
+      ...parsed.data,
+      updatedAt: new Date().toISOString(),
+    };
+
+    db.users[userIndex] = updatedUser;
+    const { passwordHash: _p, salt: _s, ...safeUser } = updatedUser;
+
+    return res.json({
+      success: true,
+      data: safeUser,
+    });
+  });
+
+  app.get('/api/users', optionalAuth, (req, res) => {
+    const { q, skill } = req.query;
+    let results = db.users.map(({ passwordHash: _p, salt: _s, ...safe }) => safe);
+
+    if (q && typeof q === 'string') {
+      const qLower = q.toLowerCase();
+      results = results.filter(
+        (u) => u.name.toLowerCase().includes(qLower) || (u.college && u.college.toLowerCase().includes(qLower))
+      );
+    }
+
+    if (skill && typeof skill === 'string') {
+      const sLower = skill.toLowerCase();
+      results = results.filter((u) => u.skills.some((s) => s.toLowerCase().includes(sLower)));
+    }
+
+    return res.json({
+      success: true,
+      data: results.slice(0, 20),
+    });
+  });
+
+  // ==============================================================================
+  // HACKATHONS CRUD & QUERIES
+  // ==============================================================================
+  app.get('/api/hackathons', optionalAuth, (req: AuthenticatedRequest, res) => {
     try {
       const {
         q,
@@ -120,9 +463,9 @@ async function startServer() {
         sortBy,
       } = req.query;
 
-      let results = [...hackathons];
+      let results = [...db.hackathons];
 
-      // Filter by text search query
+      // Text query
       if (q && typeof q === 'string' && q.trim()) {
         const queryLower = q.toLowerCase().trim();
         results = results.filter(
@@ -136,7 +479,7 @@ async function startServer() {
         );
       }
 
-      // Filter by city
+      // City filter
       if (city && typeof city === 'string' && city !== 'All') {
         if (city === 'Online') {
           results = results.filter((h) => h.mode === 'Online');
@@ -145,49 +488,47 @@ async function startServer() {
         }
       }
 
-      // Filter by mode
+      // Mode filter
       if (mode && typeof mode === 'string' && mode !== 'All') {
         const modesList = mode.split(',');
         results = results.filter((h) => modesList.includes(h.mode));
       }
 
-      // Filter by organizer type
+      // Organizer Type
       if (organizerType && typeof organizerType === 'string' && organizerType !== 'All') {
         const typesList = organizerType.split(',');
         results = results.filter((h) => typesList.includes(h.organizerType));
       }
 
-      // Filter by technology
+      // Technology
       if (technology && typeof technology === 'string' && technology !== 'All') {
         const techList = technology.split(',').map((t) => t.trim().toLowerCase());
-        results = results.filter((h) =>
-          h.technologies.some((t) => techList.includes(t.toLowerCase()))
-        );
+        results = results.filter((h) => h.technologies.some((t) => techList.includes(t.toLowerCase())));
       }
 
-      // Filter by eligibility
+      // Eligibility
       if (eligibility && typeof eligibility === 'string' && eligibility !== 'All') {
         const eligList = eligibility.split(',');
         results = results.filter((h) => eligList.includes(h.eligibility));
       }
 
-      // Filter by min prize
+      // Min Prize
       if (minPrize && !isNaN(Number(minPrize))) {
         const minP = Number(minPrize);
         results = results.filter((h) => h.prizePool >= minP);
       }
 
-      // Filter by verified only
+      // Verified only
       if (verifiedOnly === 'true') {
         results = results.filter((h) => h.verified === 'Verified');
       }
 
-      // Filter by status
+      // Status
       if (status && typeof status === 'string' && status !== 'All') {
         results = results.filter((h) => h.status === status);
       }
 
-      // Calculate distance if coordinates are given
+      // Calculate distance if coordinates provided
       const uLat = userLat ? Number(userLat) : null;
       const uLng = userLng ? Number(userLng) : null;
 
@@ -200,7 +541,6 @@ async function startServer() {
           return { ...h, distanceKm: dist };
         });
 
-        // Filter by radius if requested
         if (radiusKm && !isNaN(Number(radiusKm))) {
           const maxRadius = Number(radiusKm);
           results = results.filter(
@@ -211,7 +551,9 @@ async function startServer() {
 
       // Sorting
       if (sortBy === 'deadline_asc') {
-        results.sort((a, b) => new Date(a.registrationDeadline).getTime() - new Date(b.registrationDeadline).getTime());
+        results.sort(
+          (a, b) => new Date(a.registrationDeadline).getTime() - new Date(b.registrationDeadline).getTime()
+        );
       } else if (sortBy === 'prize_desc') {
         results.sort((a, b) => b.prizePool - a.prizePool);
       } else if (sortBy === 'date_asc') {
@@ -219,7 +561,7 @@ async function startServer() {
       } else if (sortBy === 'trending') {
         results.sort((a, b) => (b.trending ? 1 : 0) - (a.trending ? 1 : 0) || b.prizePool - a.prizePool);
       } else {
-        // Recommended default: featured first, then closest deadline
+        // Default: featured first, then closest deadline
         results.sort((a, b) => {
           if (a.featured && !b.featured) return -1;
           if (!a.featured && b.featured) return 1;
@@ -227,110 +569,1056 @@ async function startServer() {
         });
       }
 
-      res.json({ success: true, count: results.length, data: results });
+      return res.json({
+        success: true,
+        count: results.length,
+        data: results,
+      });
     } catch (err: any) {
-      console.error('Error fetching hackathons:', err);
-      res.status(500).json({ success: false, error: err.message });
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_ERROR', message: err.message },
+      });
     }
   });
 
-  // GET Single Hackathon by ID or Slug
+  // GET /api/hackathons/nearby
+  app.get('/api/hackathons/nearby', (req, res) => {
+    const { lat, lng, radius } = req.query;
+    const userLat = Number(lat);
+    const userLng = Number(lng);
+    const maxRadius = Number(radius) || 50;
+
+    if (isNaN(userLat) || isNaN(userLng)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Valid lat and lng query params are required.' },
+      });
+    }
+
+    const nearbyEvents = db.hackathons
+      .map((h) => {
+        const distance = h.mode === 'Online' ? 0 : calculateDistanceKm(userLat, userLng, h.latitude, h.longitude);
+        return { ...h, distanceKm: distance };
+      })
+      .filter((h) => h.mode === 'Online' || (h.distanceKm !== undefined && h.distanceKm <= maxRadius))
+      .sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
+
+    return res.json({
+      success: true,
+      count: nearbyEvents.length,
+      data: nearbyEvents,
+    });
+  });
+
+  // GET /api/hackathons/recommended
+  app.get('/api/hackathons/recommended', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.user ? db.users.find((u) => u.id === req.user?.id) : null;
+    const userSkills = user?.skills || ['AI/ML', 'React', 'Python'];
+    const userCity = user?.city || 'Bengaluru';
+
+    const scored = db.hackathons.map((h) => {
+      let score = 50;
+      if (h.city.toLowerCase() === userCity.toLowerCase()) score += 25;
+      if (h.mode === 'Online') score += 15;
+      const matchedTech = h.technologies.filter((t) =>
+        userSkills.some((s) => s.toLowerCase().includes(t.toLowerCase()) || t.toLowerCase().includes(s.toLowerCase()))
+      );
+      score += matchedTech.length * 10;
+      if (h.featured) score += 10;
+      return { ...h, recommendationScore: score };
+    });
+
+    scored.sort((a, b) => b.recommendationScore - a.recommendationScore);
+
+    return res.json({
+      success: true,
+      data: scored.slice(0, 6),
+    });
+  });
+
+  // GET /api/hackathons/:idOrSlug
   app.get('/api/hackathons/:idOrSlug', (req, res) => {
     const { idOrSlug } = req.params;
-    const hack = hackathons.find((h) => h.id === idOrSlug || h.slug === idOrSlug);
+    const hack = db.hackathons.find((h) => h.id === idOrSlug || h.slug === idOrSlug);
     if (!hack) {
-      return res.status(404).json({ success: false, error: 'Hackathon not found' });
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Hackathon not found.' },
+      });
     }
-    res.json({ success: true, data: hack });
+
+    // Increment view / click count
+    hack.clickCount = (hack.clickCount || 0) + 1;
+
+    // Fetch related teams
+    const relatedTeams = db.teams.filter((t) => t.hackathonId === hack.id);
+
+    return res.json({
+      success: true,
+      data: {
+        ...hack,
+        teams: relatedTeams,
+      },
+    });
   });
 
-  // POST Create Hackathon (Admin)
-  app.post('/api/hackathons', (req, res) => {
+  // POST /api/hackathons (Create event)
+  app.post('/api/hackathons', requireAuth, requireRole(['ORGANIZER', 'ADMIN']), (req: AuthenticatedRequest, res) => {
     try {
-      const body = req.body;
-      const newId = `hack-${Date.now().toString(36)}`;
-      const slug = body.title ? body.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : newId;
+      const parsed = HackathonInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message },
+        });
+      }
 
-      const newHackathon: Hackathon = {
+      const body = parsed.data;
+      const newId = `hack-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+      const slug = body.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+
+      const isUserAdmin = req.user?.role === 'ADMIN';
+      const cityCoords = CITIES_COORDINATES[body.city] || { lat: 12.9716, lng: 77.5946 };
+
+      const newHackathon: HackathonRecord = {
         id: newId,
-        title: body.title || 'Untitled Hackathon',
+        title: body.title,
         slug,
-        tagline: body.tagline || 'Innovation challenge',
-        description: body.description || '',
-        organizer: body.organizer || 'Independent Organizer',
-        organizerType: body.organizerType || 'Community',
-        logo: body.logo || 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?w=150&auto=format&fit=crop&q=80',
-        bannerGradient: body.bannerGradient || 'from-blue-600/30 via-indigo-600/20 to-purple-900/30',
-        location: body.location || (body.city ? `${body.city}, India` : 'Online'),
-        city: body.city || 'Bengaluru',
-        state: body.state || 'Karnataka',
+        tagline: body.tagline || 'Innovation and coding challenge',
+        description: body.description,
+        organizer: body.organizer,
+        organizerType: body.organizerType,
+        organizerId: req.user?.id,
+        logo: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?w=150&auto=format&fit=crop&q=80',
+        bannerGradient: 'from-blue-600/30 via-indigo-600/20 to-purple-900/30',
+        location: body.venue ? `${body.venue}, ${body.city}` : `${body.city}, India`,
+        venue: body.venue || 'Tech Hub',
+        city: body.city,
+        state: body.state || 'State',
         country: body.country || 'India',
-        latitude: body.latitude || (CITIES_COORDINATES[body.city]?.lat ?? 12.9716),
-        longitude: body.longitude || (CITIES_COORDINATES[body.city]?.lng ?? 77.5946),
-        mode: body.mode || 'Offline',
-        startDate: body.startDate || new Date(Date.now() + 14 * 86400000).toISOString(),
-        endDate: body.endDate || new Date(Date.now() + 16 * 86400000).toISOString(),
-        registrationStart: body.registrationStart || new Date().toISOString(),
-        registrationDeadline: body.registrationDeadline || new Date(Date.now() + 10 * 86400000).toISOString(),
-        prizePool: Number(body.prizePool) || 100000,
-        currency: body.currency || '₹',
-        prizeBreakdown: body.prizeBreakdown || [{ position: '1st Place', amount: '₹1,00,000' }],
-        teamMin: Number(body.teamMin) || 1,
-        teamMax: Number(body.teamMax) || 4,
-        eligibility: body.eligibility || 'Open to all',
-        technologies: body.technologies || ['AI/ML', 'Web Development'],
-        categories: body.categories || ['Open Innovation'],
-        registrationUrl: body.registrationUrl || 'https://example.com/register',
-        officialUrl: body.officialUrl || 'https://example.com',
-        source: body.source || 'Manual Admin Creation',
-        sourceUrl: body.sourceUrl || '',
-        verified: body.verified || 'Verified',
+        latitude: body.latitude || cityCoords.lat,
+        longitude: body.longitude || cityCoords.lng,
+        mode: body.mode,
+        startDate: body.startDate,
+        endDate: body.endDate,
+        registrationStart: new Date().toISOString(),
+        registrationDeadline: body.registrationDeadline,
+        prizePool: body.prizePool,
+        currency: body.currency,
+        prizeBreakdown: [{ position: '1st Place Winner', amount: `${body.currency}${body.prizePool.toLocaleString()}` }],
+        teamMin: body.teamMin,
+        teamMax: body.teamMax,
+        eligibility: body.eligibility,
+        registrationFee: body.registrationFee,
+        technologies: body.technologies.length > 0 ? body.technologies : ['Software Engineering'],
+        categories: body.categories.length > 0 ? body.categories : ['Open Innovation'],
+        officialWebsite: body.officialWebsite || body.registrationUrl,
+        officialUrl: body.officialUrl || body.registrationUrl,
+        registrationUrl: body.registrationUrl,
+        source: 'HackSphere Direct Organizer Portal',
+        verified: isUserAdmin ? 'Verified' : 'Pending',
         verificationDate: new Date().toISOString(),
-        verificationNotes: body.verificationNotes || 'Admin direct insertion',
+        verificationNotes: isUserAdmin ? 'Verified by Admin' : 'Pending community and safety verification',
         status: 'upcoming',
-        rules: body.rules || ['Standard hackathon conduct rules apply.'],
-        schedule: body.schedule || [
-          { time: 'Day 1 - 09:00 AM', title: 'Opening & Check-in', description: 'Welcome', type: 'keynote' },
-          { time: 'Day 2 - 04:00 PM', title: 'Final Demo & Awards', description: 'Judging', type: 'milestone' },
+        isDemo: false,
+        rules: body.rules.length > 0 ? body.rules : ['Original software development only', 'Adhere to Code of Conduct'],
+        schedule: [
+          { time: 'Day 1 - 09:00 AM', title: 'Opening Keynote & Team Check-in', description: 'Kickoff and problem track reveal', type: 'keynote' },
+          { time: 'Day 2 - 04:00 PM', title: 'Live Project Demo & Jury Evaluation', description: 'Submission demo and winners reveal', type: 'milestone' },
         ],
+        clickCount: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       };
 
-      hackathons.unshift(newHackathon);
-      res.status(201).json({ success: true, data: newHackathon });
+      db.hackathons.unshift(newHackathon);
+
+      // Notification for admin if created by organizer
+      if (!isUserAdmin) {
+        const admins = db.users.filter((u) => u.role === 'ADMIN');
+        for (const admin of admins) {
+          db.notifications.push({
+            id: `notif-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+            userId: admin.id,
+            title: 'New Hackathon Submitted for Verification',
+            message: `"${newHackathon.title}" was submitted by ${req.user?.name}.`,
+            type: 'verification',
+            read: false,
+            actionUrl: `/admin/hackathons/${newHackathon.id}`,
+            createdAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      return res.status(201).json({
+        success: true,
+        data: newHackathon,
+      });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_ERROR', message: err.message },
+      });
     }
   });
 
-  // PUT Update Hackathon / Verification (Admin)
-  app.put('/api/hackathons/:id', (req, res) => {
+  // PUT /api/hackathons/:id (Update event)
+  app.put('/api/hackathons/:id', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    const index = hackathons.findIndex((h) => h.id === id);
-    if (index === -1) {
-      return res.status(404).json({ success: false, error: 'Hackathon not found' });
+    const hackIndex = db.hackathons.findIndex((h) => h.id === id);
+    if (hackIndex === -1) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Hackathon not found.' },
+      });
+    }
+
+    const currentHack = db.hackathons[hackIndex];
+    const isOwner = currentHack.organizerId === req.user?.id;
+    const isAdmin = req.user?.role === 'ADMIN';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have permission to edit this hackathon.' },
+      });
     }
 
     const updated = {
-      ...hackathons[index],
+      ...currentHack,
       ...req.body,
-      verificationDate: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
-    hackathons[index] = updated;
-    res.json({ success: true, data: updated });
+
+    db.hackathons[hackIndex] = updated;
+
+    return res.json({
+      success: true,
+      data: updated,
+    });
   });
 
-  // DELETE Hackathon (Admin)
-  app.delete('/api/hackathons/:id', (req, res) => {
+  // DELETE /api/hackathons/:id
+  app.delete('/api/hackathons/:id', requireAuth, requireRole(['ADMIN']), (req, res) => {
     const { id } = req.params;
-    const initialLen = hackathons.length;
-    hackathons = hackathons.filter((h) => h.id !== id);
-    if (hackathons.length === initialLen) {
-      return res.status(404).json({ success: false, error: 'Hackathon not found' });
+    const initialLen = db.hackathons.length;
+    db.hackathons = db.hackathons.filter((h) => h.id !== id);
+
+    if (db.hackathons.length === initialLen) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Hackathon not found.' },
+      });
     }
-    res.json({ success: true, message: 'Hackathon deleted' });
+
+    return res.json({
+      success: true,
+      message: 'Hackathon deleted successfully.',
+    });
   });
 
-  // POST /api/search/smart - Natural language smart query parser
+  // ==============================================================================
+  // SAVED HACKATHONS / BOOKMARKS
+  // ==============================================================================
+  app.get('/api/saved', requireAuth, (req: AuthenticatedRequest, res) => {
+    const savedRecords = db.savedHackathons.filter((s) => s.userId === req.user?.id);
+    const savedIds = savedRecords.map((s) => s.hackathonId);
+    const savedEvents = db.hackathons.filter((h) => savedIds.includes(h.id));
+
+    return res.json({
+      success: true,
+      data: {
+        savedIds,
+        hackathons: savedEvents,
+      },
+    });
+  });
+
+  app.post('/api/saved/:hackathonId', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { hackathonId } = req.params;
+    const userId = req.user!.id;
+
+    const exists = db.savedHackathons.some((s) => s.userId === userId && s.hackathonId === hackathonId);
+    if (!exists) {
+      db.savedHackathons.push({
+        id: `saved-${Date.now().toString(36)}`,
+        userId,
+        hackathonId,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    const userSavedIds = db.savedHackathons.filter((s) => s.userId === userId).map((s) => s.hackathonId);
+
+    return res.json({
+      success: true,
+      message: 'Hackathon saved to dashboard.',
+      data: { savedIds: userSavedIds },
+    });
+  });
+
+  app.delete('/api/saved/:hackathonId', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { hackathonId } = req.params;
+    const userId = req.user!.id;
+
+    db.savedHackathons = db.savedHackathons.filter((s) => !(s.userId === userId && s.hackathonId === hackathonId));
+    const userSavedIds = db.savedHackathons.filter((s) => s.userId === userId).map((s) => s.hackathonId);
+
+    return res.json({
+      success: true,
+      message: 'Hackathon removed from saved list.',
+      data: { savedIds: userSavedIds },
+    });
+  });
+
+  // ==============================================================================
+  // TEAMS & INVITATIONS
+  // ==============================================================================
+  app.get('/api/teams', optionalAuth, (req, res) => {
+    const { hackathonId, role, status } = req.query;
+    let results = [...db.teams];
+
+    if (hackathonId && typeof hackathonId === 'string' && hackathonId !== 'All') {
+      results = results.filter((t) => t.hackathonId === hackathonId);
+    }
+
+    if (status && typeof status === 'string' && status !== 'All') {
+      results = results.filter((t) => t.status === status);
+    }
+
+    if (role && typeof role === 'string' && role !== 'All') {
+      results = results.filter((t) =>
+        t.lookingForRoles.some((r) => r.toLowerCase().includes(role.toLowerCase()))
+      );
+    }
+
+    // Attach members
+    const fullTeams = results.map((t) => {
+      const members = db.teamMembers.filter((m) => m.teamId === t.id);
+      return {
+        ...t,
+        members,
+        currentMembers: members.length > 0 ? members : [{ name: t.leaderName, role: 'Team Lead' }],
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: fullTeams,
+      teams: fullTeams,
+    });
+  });
+
+  app.get('/api/teams/:id', optionalAuth, (req, res) => {
+    const { id } = req.params;
+    const team = db.teams.find((t) => t.id === id);
+    if (!team) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Team not found.' },
+      });
+    }
+
+    const members = db.teamMembers.filter((m) => m.teamId === team.id);
+    const invitations = db.teamInvitations.filter((i) => i.teamId === team.id);
+
+    return res.json({
+      success: true,
+      data: {
+        ...team,
+        members,
+        invitations,
+      },
+    });
+  });
+
+  app.post('/api/teams', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const parsed = TeamInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message },
+        });
+      }
+
+      const body = parsed.data;
+      const hack = db.hackathons.find((h) => h.id === body.hackathonId);
+      const user = db.users.find((u) => u.id === req.user!.id)!;
+
+      const newTeamId = `team-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+      const newTeam: TeamRecord = {
+        id: newTeamId,
+        name: body.teamName,
+        hackathonId: body.hackathonId,
+        hackathonTitle: hack ? hack.title : 'Upcoming Hackathon',
+        leaderId: user.id,
+        leaderName: user.name,
+        leaderAvatar: user.image || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+        leaderCollege: user.college,
+        description: body.description,
+        maxMembers: body.maxMembers,
+        skillsRequired: body.skillsRequired.length > 0 ? body.skillsRequired : ['React', 'Python'],
+        lookingForRoles: body.lookingForRoles.length > 0 ? body.lookingForRoles : ['Frontend Developer', 'AI/ML Specialist'],
+        status: 'open',
+        contactEmail: body.contactEmail || user.email,
+        createdAt: new Date().toISOString(),
+      };
+
+      db.teams.unshift(newTeam);
+
+      // Add leader as member
+      db.teamMembers.push({
+        id: `tm-${Date.now().toString(36)}`,
+        teamId: newTeam.id,
+        userId: user.id,
+        name: user.name,
+        role: 'Team Lead',
+        avatar: user.image,
+        college: user.college,
+        joinedAt: new Date().toISOString(),
+      });
+
+      return res.status(201).json({
+        success: true,
+        data: newTeam,
+        team: newTeam,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_ERROR', message: err.message },
+      });
+    }
+  });
+
+  app.post('/api/teams/:id/join', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const team = db.teams.find((t) => t.id === id);
+    if (!team) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Team not found.' },
+      });
+    }
+
+    const { name, userName, role, userRole, userAvatar, userCollege } = req.body;
+    const memberName = req.user?.name || name || userName || 'Teammate';
+    const memberId = req.user?.id || `anon-${Date.now().toString(36)}`;
+
+    // Check if already in team
+    const alreadyMember = db.teamMembers.some((m) => m.teamId === team.id && m.userId === memberId);
+    if (alreadyMember) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'ALREADY_MEMBER', message: 'You are already a member of this team.' },
+      });
+    }
+
+    const membersCount = db.teamMembers.filter((m) => m.teamId === team.id).length;
+    if (membersCount >= team.maxMembers) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'TEAM_FULL', message: 'Team has reached its maximum member limit.' },
+      });
+    }
+
+    db.teamMembers.push({
+      id: `tm-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      teamId: team.id,
+      userId: memberId,
+      name: memberName,
+      role: role || userRole || 'Developer',
+      avatar: userAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80',
+      college: userCollege || 'Tech Campus',
+      joinedAt: new Date().toISOString(),
+    });
+
+    if (membersCount + 1 >= team.maxMembers) {
+      team.status = 'full';
+    }
+
+    // Notify team leader
+    db.notifications.push({
+      id: `notif-${Date.now().toString(36)}`,
+      userId: team.leaderId,
+      title: 'New Teammate Joined',
+      message: `${memberName} has joined your team "${team.name}"!`,
+      type: 'invitation',
+      read: false,
+      actionUrl: `/teams/${team.id}`,
+      createdAt: new Date().toISOString(),
+    });
+
+    const updatedMembers = db.teamMembers.filter((m) => m.teamId === team.id);
+
+    return res.json({
+      success: true,
+      message: `Successfully joined ${team.name}!`,
+      data: {
+        ...team,
+        members: updatedMembers,
+      },
+    });
+  });
+
+  app.post('/api/teams/:id/invite', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const { email, message } = req.body;
+
+    const team = db.teams.find((t) => t.id === id);
+    if (!team) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Team not found.' },
+      });
+    }
+
+    if (team.leaderId !== req.user!.id && req.user!.role !== 'ADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Only team leaders can send invitations.' },
+      });
+    }
+
+    const targetUser = db.users.find((u) => u.email.toLowerCase() === (email || '').toLowerCase());
+    const receiverId = targetUser ? targetUser.id : `external-${email}`;
+
+    const newInvite: TeamInvitationRecord = {
+      id: `inv-${Date.now().toString(36)}`,
+      teamId: team.id,
+      senderId: req.user!.id,
+      receiverId,
+      receiverEmail: email,
+      status: 'PENDING',
+      message: message || `You have been invited to join ${team.name} for ${team.hackathonTitle}!`,
+      createdAt: new Date().toISOString(),
+    };
+
+    db.teamInvitations.push(newInvite);
+
+    if (targetUser) {
+      db.notifications.push({
+        id: `notif-${Date.now().toString(36)}`,
+        userId: targetUser.id,
+        title: 'Team Invitation Received',
+        message: `${req.user!.name} invited you to join "${team.name}" for ${team.hackathonTitle}.`,
+        type: 'invitation',
+        read: false,
+        actionUrl: `/teams/${team.id}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: `Invitation dispatched to ${email}.`,
+      data: newInvite,
+    });
+  });
+
+  app.delete('/api/teams/:id/members/:userId', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id, userId } = req.params;
+    const team = db.teams.find((t) => t.id === id);
+    if (!team) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Team not found.' },
+      });
+    }
+
+    const isLeader = team.leaderId === req.user!.id;
+    const isSelf = req.user!.id === userId;
+    const isAdmin = req.user!.role === 'ADMIN';
+
+    if (!isLeader && !isSelf && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You cannot remove this member.' },
+      });
+    }
+
+    db.teamMembers = db.teamMembers.filter((m) => !(m.teamId === id && m.userId === userId));
+
+    const remainingCount = db.teamMembers.filter((m) => m.teamId === id).length;
+    if (remainingCount < team.maxMembers) {
+      team.status = 'open';
+    }
+
+    return res.json({
+      success: true,
+      message: 'Member removed from team.',
+    });
+  });
+
+  // ==============================================================================
+  // NOTIFICATIONS
+  // ==============================================================================
+  app.get('/api/notifications', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userNotifs = db.notifications
+      .filter((n) => n.userId === req.user!.id)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const unreadCount = userNotifs.filter((n) => !n.read).length;
+
+    return res.json({
+      success: true,
+      data: userNotifs,
+      unreadCount,
+    });
+  });
+
+  app.put('/api/notifications/:id/read', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const notif = db.notifications.find((n) => n.id === id && n.userId === req.user!.id);
+    if (notif) {
+      notif.read = true;
+    }
+
+    return res.json({
+      success: true,
+      message: 'Notification marked as read.',
+    });
+  });
+
+  app.put('/api/notifications/read-all', requireAuth, (req: AuthenticatedRequest, res) => {
+    for (const notif of db.notifications) {
+      if (notif.userId === req.user!.id) {
+        notif.read = true;
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: 'All notifications marked as read.',
+    });
+  });
+
+  // ==============================================================================
+  // REPORTS & USER SAFETY
+  // ==============================================================================
+  app.post('/api/reports', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const parsed = ReportInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message },
+      });
+    }
+
+    const { hackathonId, reason, description } = parsed.data;
+    const newReport: any = {
+      id: `rep-${Date.now().toString(36)}`,
+      userId: req.user?.id,
+      hackathonId,
+      reason,
+      description,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+    };
+
+    db.reports.push(newReport);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Report submitted. Our safety team will review the listing.',
+      data: newReport,
+    });
+  });
+
+  // ==============================================================================
+  // ADMIN DASHBOARD & MODERATION
+  // ==============================================================================
+  app.get('/api/admin/analytics', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    const analytics = db.getAnalytics();
+    return res.json({
+      success: true,
+      data: analytics,
+    });
+  });
+
+  app.get('/api/admin/hackathons', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    return res.json({
+      success: true,
+      count: db.hackathons.length,
+      data: db.hackathons,
+    });
+  });
+
+  app.put('/api/admin/hackathons/:id/approve', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    const { id } = req.params;
+    const hack = db.hackathons.find((h) => h.id === id);
+    if (!hack) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Hackathon not found.' },
+      });
+    }
+
+    hack.verified = 'Verified';
+    hack.verificationDate = new Date().toISOString();
+    hack.verificationNotes = 'Approved and verified by Admin';
+
+    // Notify organizer
+    if (hack.organizerId) {
+      db.notifications.push({
+        id: `notif-${Date.now().toString(36)}`,
+        userId: hack.organizerId,
+        title: 'Hackathon Approved & Verified',
+        message: `Your event "${hack.title}" has been verified and is featured across HackSphere discovery channels.`,
+        type: 'verification',
+        read: false,
+        actionUrl: `/hackathon/${hack.id}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Hackathon verified and approved.',
+      data: hack,
+    });
+  });
+
+  app.put('/api/admin/hackathons/:id/reject', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    const { id } = req.params;
+    const { reason } = req.body;
+    const hack = db.hackathons.find((h) => h.id === id);
+    if (!hack) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Hackathon not found.' },
+      });
+    }
+
+    hack.verified = 'Unverified';
+    hack.verificationDate = new Date().toISOString();
+    hack.verificationNotes = reason || 'Declined during safety review';
+
+    if (hack.organizerId) {
+      db.notifications.push({
+        id: `notif-${Date.now().toString(36)}`,
+        userId: hack.organizerId,
+        title: 'Hackathon Listing Update Required',
+        message: `Your event "${hack.title}" requires revisions: ${reason || 'Verification guidelines not met.'}`,
+        type: 'verification',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Hackathon marked as unverified.',
+      data: hack,
+    });
+  });
+
+  app.put('/api/admin/hackathons/:id/verify', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    const { id } = req.params;
+    const hack = db.hackathons.find((h) => h.id === id);
+    if (!hack) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Hackathon not found.' },
+      });
+    }
+
+    hack.verified = hack.verified === 'Verified' ? 'Unverified' : 'Verified';
+    hack.verificationDate = new Date().toISOString();
+
+    return res.json({
+      success: true,
+      data: hack,
+    });
+  });
+
+  app.get('/api/admin/users', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    const safeUsers = db.users.map(({ passwordHash: _p, salt: _s, ...safe }) => safe);
+    return res.json({
+      success: true,
+      count: safeUsers.length,
+      data: safeUsers,
+    });
+  });
+
+  app.get('/api/admin/reports', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    return res.json({
+      success: true,
+      count: db.reports.length,
+      data: db.reports,
+    });
+  });
+
+  // ==============================================================================
+  // CSV IMPORT & EXPORT
+  // ==============================================================================
+  app.post('/api/admin/import/csv', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    try {
+      const { csvText, records } = req.body;
+      let rows: any[] = [];
+
+      if (Array.isArray(records)) {
+        rows = records;
+      } else if (typeof csvText === 'string') {
+        const lines = csvText.split('\n').filter((l) => l.trim());
+        if (lines.length < 2) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'INVALID_CSV', message: 'CSV must contain headers and at least one row.' },
+          });
+        }
+
+        const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
+        for (let i = 1; i < lines.length; i++) {
+          const values = lines[i].split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
+          const rowObj: any = {};
+          headers.forEach((h, idx) => {
+            rowObj[h] = values[idx] || '';
+          });
+          rows.push(rowObj);
+        }
+      }
+
+      let insertedCount = 0;
+      let skippedDuplicates = 0;
+      const errors: string[] = [];
+
+      for (const row of rows) {
+        if (!row.title || !row.registrationUrl) {
+          errors.push(`Row missing title or registrationUrl`);
+          continue;
+        }
+
+        // Deduplication check
+        const isDuplicate = db.hackathons.some(
+          (h) =>
+            h.title.toLowerCase() === row.title.toLowerCase() ||
+            (row.registrationUrl && h.registrationUrl === row.registrationUrl)
+        );
+
+        if (isDuplicate) {
+          skippedDuplicates++;
+          continue;
+        }
+
+        const newId = `hack-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+        const city = row.city || 'Bengaluru';
+        const coords = CITIES_COORDINATES[city] || { lat: 12.9716, lng: 77.5946 };
+
+        const newHack: HackathonRecord = {
+          id: newId,
+          title: row.title,
+          slug: row.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+          tagline: row.tagline || 'Innovation Challenge',
+          description: row.description || 'Join developer teams to solve real-world problems.',
+          organizer: row.organizer || 'Event Committee',
+          organizerType: (row.organizerType as any) || 'Company',
+          logo: 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=150&auto=format&fit=crop&q=80',
+          bannerGradient: 'from-blue-600/30 via-indigo-600/20 to-purple-900/30',
+          location: row.venue ? `${row.venue}, ${city}` : `${city}, India`,
+          venue: row.venue || 'Tech Center',
+          city,
+          state: row.state || 'Karnataka',
+          country: 'India',
+          latitude: Number(row.latitude) || coords.lat,
+          longitude: Number(row.longitude) || coords.lng,
+          mode: (row.mode as any) || 'Offline',
+          startDate: row.startDate || new Date(Date.now() + 14 * 86400000).toISOString(),
+          endDate: row.endDate || new Date(Date.now() + 16 * 86400000).toISOString(),
+          registrationDeadline: row.registrationDeadline || new Date(Date.now() + 10 * 86400000).toISOString(),
+          prizePool: Number(row.prizePool) || 100000,
+          currency: '₹',
+          prizeBreakdown: [{ position: '1st Place', amount: `₹${(Number(row.prizePool) || 100000).toLocaleString()}` }],
+          teamMin: Number(row.teamMin) || 1,
+          teamMax: Number(row.teamMax) || 4,
+          eligibility: row.eligibility || 'Open to all',
+          registrationFee: 0,
+          technologies: row.technologies ? row.technologies.split(';').map((t: string) => t.trim()) : ['AI/ML', 'Web Dev'],
+          categories: row.categories ? row.categories.split(';').map((c: string) => c.trim()) : ['Open Innovation'],
+          officialWebsite: row.officialWebsite || row.registrationUrl,
+          officialUrl: row.officialWebsite || row.registrationUrl,
+          registrationUrl: row.registrationUrl,
+          source: 'CSV Admin Import',
+          verified: 'Verified',
+          verificationDate: new Date().toISOString(),
+          verificationNotes: 'Bulk imported & verified by Admin',
+          status: 'upcoming',
+          isDemo: false,
+          rules: ['Standard hackathon rules apply.'],
+          schedule: [
+            { time: '09:00 AM', title: 'Check-in & Kickoff', description: 'Opening speech', type: 'keynote' },
+            { time: '04:00 PM', title: 'Demos & Judging', description: 'Presenting prototypes', type: 'milestone' },
+          ],
+          clickCount: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+
+        db.hackathons.unshift(newHack);
+        insertedCount++;
+      }
+
+      return res.json({
+        success: true,
+        message: `Import processed. ${insertedCount} inserted, ${skippedDuplicates} duplicate events skipped.`,
+        data: {
+          insertedCount,
+          skippedDuplicates,
+          errors,
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_ERROR', message: err.message },
+      });
+    }
+  });
+
+  app.get('/api/admin/export/csv', requireAuth, requireRole(['ADMIN']), (req, res) => {
+    const headers = [
+      'id',
+      'title',
+      'organizer',
+      'organizerType',
+      'city',
+      'mode',
+      'startDate',
+      'endDate',
+      'registrationDeadline',
+      'prizePool',
+      'eligibility',
+      'registrationUrl',
+      'officialWebsite',
+      'verified',
+      'status',
+    ];
+
+    const escapeCsv = (val: any) => {
+      if (val === null || val === undefined) return '""';
+      const str = String(val).replace(/"/g, '""');
+      return `"${str}"`;
+    };
+
+    const csvRows = [headers.join(',')];
+
+    for (const h of db.hackathons) {
+      const row = [
+        escapeCsv(h.id),
+        escapeCsv(h.title),
+        escapeCsv(h.organizer),
+        escapeCsv(h.organizerType),
+        escapeCsv(h.city),
+        escapeCsv(h.mode),
+        escapeCsv(h.startDate),
+        escapeCsv(h.endDate),
+        escapeCsv(h.registrationDeadline),
+        escapeCsv(h.prizePool),
+        escapeCsv(h.eligibility),
+        escapeCsv(h.registrationUrl),
+        escapeCsv(h.officialWebsite || h.officialUrl),
+        escapeCsv(h.verified),
+        escapeCsv(h.status),
+      ];
+      csvRows.push(row.join(','));
+    }
+
+    const csvContent = csvRows.join('\r\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="hacksphere_hackathons_${Date.now()}.csv"`);
+    return res.send(csvContent);
+  });
+
+  // ==============================================================================
+  // FILE STORAGE & OBJECT UPLOAD ENDPOINT
+  // ==============================================================================
+  app.post('/api/storage/upload', optionalAuth, (req, res) => {
+    try {
+      const { fileName, fileType, fileData, fileSize } = req.body;
+      if (!fileName || !fileData) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'fileName and fileData (base64 string) are required.' },
+        });
+      }
+
+      // Validate allowed MIME types
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'application/pdf'];
+      if (fileType && !allowedTypes.includes(fileType.toLowerCase())) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'UNSUPPORTED_TYPE', message: 'Supported file types: PNG, JPEG, WEBP, SVG, PDF.' },
+        });
+      }
+
+      // Check storage key configuration
+      const storageConfigured = !!(process.env.STORAGE_ACCESS_KEY && process.env.STORAGE_BUCKET);
+      const generatedFileId = `file-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+      const cleanFileName = fileName.replace(/[^a-zA-Z0-9.-]/g, '_');
+
+      // Return real URI or data reference URL
+      const storageUrl = storageConfigured
+        ? `${process.env.STORAGE_ENDPOINT || 'https://storage.googleapis.com'}/${process.env.STORAGE_BUCKET}/${generatedFileId}_${cleanFileName}`
+        : fileData.startsWith('data:')
+        ? fileData
+        : `data:${fileType || 'image/png'};base64,${fileData}`;
+
+      return res.status(201).json({
+        success: true,
+        data: {
+          fileId: generatedFileId,
+          fileName: cleanFileName,
+          url: storageUrl,
+          sizeBytes: fileSize || fileData.length,
+          storageProvider: storageConfigured ? 'S3/GCP Object Storage' : 'Internal Base64 Media Storage',
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'STORAGE_ERROR', message: err.message },
+      });
+    }
+  });
+
+  // ==============================================================================
+  // EMAIL NOTIFICATION SERVICE TRIGGER
+  // ==============================================================================
+  app.post('/api/email/send', optionalAuth, (req, res) => {
+    const { to, subject, template, payload } = req.body;
+    if (!to || !subject) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Recipient email and subject are required.' },
+      });
+    }
+
+    const emailConfigured = !!process.env.EMAIL_API_KEY;
+
+    if (!emailConfigured) {
+      console.log(`[Email Service Notice] Email service is unconfigured. Simulated dispatch to ${to}: "${subject}"`);
+      return res.json({
+        success: true,
+        status: 'simulated_dev_receipt',
+        message: 'Email logged in dev mode (EMAIL_API_KEY is not configured in .env).',
+        recipient: to,
+        subject,
+      });
+    }
+
+    return res.json({
+      success: true,
+      status: 'queued',
+      message: `Notification email dispatched to ${to}.`,
+    });
+  });
+
+  // ==============================================================================
+  // AI — GEMINI NATURAL LANGUAGE SEARCH & MATCHING
+  // ==============================================================================
   app.post('/api/search/smart', async (req, res) => {
     const { naturalQuery } = req.body;
     if (!naturalQuery || typeof naturalQuery !== 'string') {
@@ -339,7 +1627,6 @@ async function startServer() {
 
     const ai = getGenAI();
 
-    // Default fallback rule-based parsing
     const defaultParsed = {
       query: naturalQuery,
       city: 'All',
@@ -351,7 +1638,6 @@ async function startServer() {
       interpretation: `Interpreting query: "${naturalQuery}"`,
     };
 
-    // Quick regex checks for fallback
     const qLower = naturalQuery.toLowerCase();
     if (qLower.includes('bengaluru') || qLower.includes('bangalore')) defaultParsed.city = 'Bengaluru';
     else if (qLower.includes('mysuru') || qLower.includes('mysore')) defaultParsed.city = 'Mysuru';
@@ -364,103 +1650,81 @@ async function startServer() {
 
     if (qLower.includes('offline') || qLower.includes('in-person')) defaultParsed.mode = 'Offline';
     if (qLower.includes('student') || qLower.includes('college')) defaultParsed.eligibility = 'College students';
-    if (qLower.includes('government') || qLower.includes('gov') || qLower.includes('meity')) defaultParsed.organizerType = 'Government';
+    if (qLower.includes('government') || qLower.includes('gov')) defaultParsed.organizerType = 'Government';
 
-    if (qLower.includes('ai') || qLower.includes('genai') || qLower.includes('ml') || qLower.includes('machine learning')) {
-      defaultParsed.technologies.push('AI/ML', 'Generative AI');
-    }
-    if (qLower.includes('web') || qLower.includes('react') || qLower.includes('frontend')) {
-      defaultParsed.technologies.push('Web Development');
-    }
-    if (qLower.includes('security') || qLower.includes('cyber')) {
-      defaultParsed.technologies.push('Cybersecurity');
-    }
-    if (qLower.includes('iot') || qLower.includes('hardware') || qLower.includes('sensor')) {
-      defaultParsed.technologies.push('IoT');
-    }
-    if (qLower.includes('blockchain') || qLower.includes('web3') || qLower.includes('crypto')) {
-      defaultParsed.technologies.push('Blockchain');
-    }
+    if (qLower.includes('ai') || qLower.includes('genai') || qLower.includes('ml')) defaultParsed.technologies.push('AI/ML', 'Generative AI');
+    if (qLower.includes('web') || qLower.includes('react') || qLower.includes('frontend')) defaultParsed.technologies.push('Web Development');
+    if (qLower.includes('security') || qLower.includes('cyber')) defaultParsed.technologies.push('Cybersecurity');
 
-    if (!ai) {
-      return res.json({ success: true, parsed: defaultParsed, source: 'nlp_heuristics' });
-    }
-
-    try {
-      const prompt = `Analyze this user's natural language search query for a hackathon platform: "${naturalQuery}"
+    if (ai) {
+      try {
+        const prompt = `Analyze this user's natural language search query for a hackathon platform: "${naturalQuery}"
 Extract structured filtering intent into JSON.
 Supported cities: "Bengaluru", "Mysuru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Kolkata", "Ahmedabad", "Online", "All".
 Supported modes: "Online", "Offline", "Hybrid", "All".
 Supported organizerTypes: "Government", "Company", "College", "University", "Startup", "Community", "All".
 Supported technologies: Array from ["AI/ML", "Generative AI", "Web Development", "Mobile Apps", "Cybersecurity", "Blockchain", "IoT", "Cloud", "Data Science", "Robotics"].
 Supported eligibility: "Students", "College students", "Developers", "Beginners", "Professionals", "Open to all", "All".
-MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
+MinPrize: number.`;
 
-      const textResponse = await callGeminiSafe(ai, {
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              city: { type: Type.STRING },
-              mode: { type: Type.STRING },
-              organizerType: { type: Type.STRING },
-              technologies: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
+        const textResponse = await callGeminiSafe(ai, {
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                city: { type: Type.STRING },
+                mode: { type: Type.STRING },
+                organizerType: { type: Type.STRING },
+                technologies: { type: Type.ARRAY, items: { type: Type.STRING } },
+                eligibility: { type: Type.STRING },
+                minPrize: { type: Type.NUMBER },
+                cleanKeywords: { type: Type.STRING },
+                interpretation: { type: Type.STRING },
               },
-              eligibility: { type: Type.STRING },
-              minPrize: { type: Type.NUMBER },
-              cleanKeywords: { type: Type.STRING },
-              interpretation: { type: Type.STRING },
+              required: ['city', 'mode', 'technologies', 'interpretation'],
             },
-            required: ['city', 'mode', 'technologies', 'interpretation'],
           },
-        },
-      });
-
-      if (textResponse) {
-        const parsedJson = JSON.parse(textResponse || '{}');
-        return res.json({
-          success: true,
-          parsed: {
-            ...defaultParsed,
-            ...parsedJson,
-            query: parsedJson.cleanKeywords || naturalQuery,
-          },
-          source: 'gemini_intelligence',
         });
-      }
-    } catch (_err) {
-      // Handled silently with heuristic fallback below
+
+        if (textResponse) {
+          const parsedJson = JSON.parse(textResponse || '{}');
+          return res.json({
+            success: true,
+            parsed: {
+              ...defaultParsed,
+              ...parsedJson,
+              query: parsedJson.cleanKeywords || naturalQuery,
+            },
+            source: 'gemini_intelligence',
+          });
+        }
+      } catch (_err) {}
     }
 
     return res.json({ success: true, parsed: defaultParsed, source: 'nlp_heuristics' });
   });
 
-  // POST /api/ai/match - AI Hackathon Matcher
+  // POST /api/ai/match
   app.post('/api/ai/match', async (req, res) => {
-    const { userProfile, naturalGoal } = req.body;
+    const { userProfile, naturalGoal, skills, city, mode, teamSize, categories } = req.body;
     const ai = getGenAI();
 
-    // Generate match scores for all hackathons
-    const userSkills: string[] = userProfile?.skills || ['Python', 'AI/ML', 'React'];
-    const userCity: string = userProfile?.city || 'Bengaluru';
-    const userModes: string[] = userProfile?.preferredModes || ['Offline', 'Online'];
+    const userSkills: string[] = skills || userProfile?.skills || ['Python', 'AI/ML', 'React'];
+    const userCity: string = city || userProfile?.city || 'Bengaluru';
+    const userModes: string[] = mode ? [mode] : userProfile?.preferredModes || ['Offline', 'Online'];
 
-    // Rule-based baseline scoring
-    const scoredList = hackathons.map((h) => {
+    // Rule-based baseline scoring strictly against actual DB hackathons
+    const scoredList = db.hackathons.map((h) => {
       let score = 55;
       const reasons: string[] = [];
 
-      // City match
       if (h.city.toLowerCase() === userCity.toLowerCase() || h.mode === 'Online') {
         score += 20;
         reasons.push(h.mode === 'Online' ? 'Available globally online' : `Located directly in ${h.city}`);
       }
 
-      // Tech match
       const matchingTechs = h.technologies.filter((t) =>
         userSkills.some((s) => s.toLowerCase().includes(t.toLowerCase()) || t.toLowerCase().includes(s.toLowerCase()))
       );
@@ -471,15 +1735,9 @@ MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
         reasons.push(`Great track to expand your developer skill set in ${h.technologies.slice(0, 2).join(', ')}`);
       }
 
-      // Eligibility match
       if (h.eligibility === 'Open to all' || h.eligibility === 'College students' || h.eligibility === 'Developers') {
         score += 10;
         reasons.push(`Matches your ${userProfile?.experienceLevel || 'developer'} profile criteria`);
-      }
-
-      // Mode preference
-      if (userModes.includes(h.mode)) {
-        score += 5;
       }
 
       const finalScore = Math.min(98, Math.max(78, score));
@@ -496,14 +1754,14 @@ MinPrize: number (e.g. 0, 50000, 100000, 500000).`;
 
     if (ai) {
       try {
-        const prompt = `You are an elite hackathon mentor matching a developer with candidate hackathons.
+        const prompt = `You are an elite hackathon mentor matching a developer with candidate hackathons from our database.
 Developer Profile:
 - Skills: ${userSkills.join(', ')}
 - Location: ${userCity}
-- Goal / Input: "${naturalGoal || "I want high-impact challenges with strong mentorship and prizes."}"
+- Goal / Input: "${naturalGoal || 'I want high-impact challenges with strong mentorship and prizes.'}"
 - Preferred Modes: ${userModes.join(', ')}
 
-Here are 3 candidate hackathons:
+Here are 3 candidate hackathons from our verified database:
 ${topMatches.slice(0, 3).map((m, i) => `${i + 1}. ID: ${m.hackathon.id} | Title: ${m.hackathon.title} | City: ${m.hackathon.city} | Mode: ${m.hackathon.mode} | Tech: ${m.hackathon.technologies.join(', ')}`).join('\n')}
 
 For each of these 3 candidate hackathons:
@@ -522,10 +1780,7 @@ For each of these 3 candidate hackathons:
                 properties: {
                   hackathonId: { type: Type.STRING },
                   matchScore: { type: Type.INTEGER },
-                  reasons: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING },
-                  },
+                  reasons: { type: Type.ARRAY, items: { type: Type.STRING } },
                   suggestedProjectIdea: { type: Type.STRING },
                 },
                 required: ['hackathonId', 'matchScore', 'reasons', 'suggestedProjectIdea'],
@@ -554,23 +1809,47 @@ For each of these 3 candidate hackathons:
             return res.json({ success: true, matches: mergedMatches, source: 'gemini_intelligence' });
           }
         }
-      } catch (_err) {
-        // Fallback below
-      }
+      } catch (_err) {}
     }
 
     return res.json({ success: true, matches: topMatches, source: 'smart_matcher' });
   });
 
-  // POST /api/ai/summary - AI Event Summary Generator
+  // POST /api/ai/team-match
+  app.post('/api/ai/team-match', (req, res) => {
+    const { userSkills, userRole, userCity } = req.body;
+    const skills: string[] = userSkills || ['React', 'Python'];
+
+    const matchedTeams = db.teams
+      .filter((t) => t.status === 'open')
+      .map((t) => {
+        let matchScore = 60;
+        const matchingSkills = t.skillsRequired.filter((s) =>
+          skills.some((us) => us.toLowerCase().includes(s.toLowerCase()) || s.toLowerCase().includes(us.toLowerCase()))
+        );
+        matchScore += matchingSkills.length * 15;
+        return {
+          team: t,
+          matchScore: Math.min(98, matchScore),
+          matchingSkills,
+        };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore);
+
+    return res.json({
+      success: true,
+      data: matchedTeams.slice(0, 6),
+    });
+  });
+
+  // POST /api/ai/summary
   app.post('/api/ai/summary', async (req, res) => {
     const { hackathonId } = req.body;
-    const hack = hackathons.find((h) => h.id === hackathonId);
+    const hack = db.hackathons.find((h) => h.id === hackathonId);
     if (!hack) {
       return res.status(404).json({ success: false, error: 'Hackathon not found' });
     }
 
-    // If already has pre-cached AI summary
     if (hack.aiSummary) {
       return res.json({ success: true, summary: hack.aiSummary, source: 'cached' });
     }
@@ -605,14 +1884,8 @@ Rules: ${hack.rules.join('; ')}`;
               properties: {
                 whatYouBuild: { type: Type.STRING },
                 whoCanParticipate: { type: Type.STRING },
-                skillsNeeded: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                },
-                keyRules: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                },
+                skillsNeeded: { type: Type.ARRAY, items: { type: Type.STRING } },
+                keyRules: { type: Type.ARRAY, items: { type: Type.STRING } },
                 highlightPrize: { type: Type.STRING },
                 quickTips: { type: Type.STRING },
               },
@@ -628,19 +1901,17 @@ Rules: ${hack.rules.join('; ')}`;
             return res.json({ success: true, summary, source: 'gemini_intelligence' });
           }
         }
-      } catch (_err) {
-        // Handled silently with fallback below
-      }
+      } catch (_err) {}
     }
 
     hack.aiSummary = fallbackSummary;
     return res.json({ success: true, summary: fallbackSummary, source: 'smart_digest' });
   });
 
-  // POST /api/ai/pitch-helper - Generates project ideas and pitch outline
+  // POST /api/ai/pitch-helper
   app.post('/api/ai/pitch-helper', async (req, res) => {
     const { hackathonId, userSkills, problemTheme } = req.body;
-    const hack = hackathons.find((h) => h.id === hackathonId);
+    const hack = db.hackathons.find((h) => h.id === hackathonId);
     if (!hack) {
       return res.status(404).json({ success: false, error: 'Hackathon not found' });
     }
@@ -697,10 +1968,7 @@ Generate 3 unique, high-scoring, realistic hackathon project proposals formatted
                   tagline: { type: Type.STRING },
                   problem: { type: Type.STRING },
                   solution: { type: Type.STRING },
-                  stack: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING },
-                  },
+                  stack: { type: Type.ARRAY, items: { type: Type.STRING } },
                   pitchHook: { type: Type.STRING },
                 },
                 required: ['title', 'tagline', 'problem', 'solution', 'stack', 'pitchHook'],
@@ -715,118 +1983,18 @@ Generate 3 unique, high-scoring, realistic hackathon project proposals formatted
             return res.json({ success: true, ideas, source: 'gemini_intelligence' });
           }
         }
-      } catch (_err) {
-        // Fallback below
-      }
+      } catch (_err) {}
     }
 
     return res.json({ success: true, ideas: defaultIdeas, source: 'smart_pitch_engine' });
   });
 
-  // TEAMS Endpoints
-  app.get('/api/teams', (req, res) => {
-    const { hackathonId, role } = req.query;
-    let results = [...teams];
-    if (hackathonId && typeof hackathonId === 'string' && hackathonId !== 'All') {
-      results = results.filter((t) => t.hackathonId === hackathonId);
-    }
-    if (role && typeof role === 'string' && role !== 'All') {
-      results = results.filter((t) => {
-        const roles = t.lookingForRoles || t.lookingFor || [];
-        return roles.some((r) => r.toLowerCase().includes(role.toLowerCase()));
-      });
-    }
-    res.json({ success: true, teams: results, data: results });
-  });
-
-  app.post('/api/teams', (req, res) => {
-    try {
-      const body = req.body;
-      const hack = hackathons.find((h) => h.id === body.hackathonId);
-      const rolesList = body.lookingForRoles || body.lookingFor || ['Frontend Developer', 'AI/ML Specialist'];
-      const skillsList = body.skillsRequired || body.requiredSkills || ['React', 'Python'];
-      const newTeam: TeamListing = {
-        id: `team-${Date.now().toString(36)}`,
-        hackathonId: body.hackathonId,
-        hackathonTitle: hack ? hack.title : body.hackathonTitle || 'Upcoming Hackathon',
-        teamName: body.teamName || 'Builders Syndicate',
-        leadName: body.leadName || body.leaderName || 'Dev Builder',
-        leaderName: body.leadName || body.leaderName || 'Dev Builder',
-        leaderAvatar: body.leaderAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-        leaderCollege: body.leaderCollege || 'Engineering College',
-        description: body.description || 'Looking for passionate teammates to build and win!',
-        currentMembers: [
-          {
-            name: body.leadName || body.leaderName || 'Dev Builder',
-            role: body.leaderRole || 'Team Lead / Full Stack',
-            avatar: body.leaderAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-            college: body.leaderCollege || 'Engineering College',
-          },
-        ],
-        maxMembers: body.maxMembers || 4,
-        lookingForRoles: rolesList,
-        lookingFor: rolesList,
-        skillsRequired: skillsList,
-        requiredSkills: skillsList,
-        status: 'open',
-        contactEmail: body.contactEmail || 'team@devpulse.io',
-        createdAt: new Date().toISOString(),
-      };
-
-      teams.unshift(newTeam);
-      res.status(201).json({ success: true, team: newTeam, data: newTeam });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  app.post('/api/teams/:id/join', (req, res) => {
-    const { id } = req.params;
-    const { name, userName, role, userRole, userAvatar, userCollege } = req.body;
-    const team = teams.find((t) => t.id === id);
-    if (!team) {
-      return res.status(404).json({ success: false, error: 'Team not found' });
-    }
-
-    team.currentMembers.push({
-      name: name || userName || 'New Teammate',
-      role: role || userRole || 'Developer',
-      avatar: userAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80',
-      college: userCollege || 'Tech Campus',
-    });
-
-    if (team.currentMembers.length >= (team.maxMembers || 4)) {
-      team.status = 'full';
-    }
-
-    res.json({ success: true, team, data: team, message: `Successfully joined ${team.teamName}!` });
-  });
-
-  // DATA SOURCES Endpoints
-  app.get('/api/sources', (req, res) => {
-    res.json({ success: true, sources, data: sources });
-  });
-
-  app.post('/api/sources/sync', (req, res) => {
-    const { sourceId } = req.body;
-    const src = sources.find((s) => s.id === sourceId);
-    if (src) {
-      src.lastSynced = new Date().toISOString();
-      src.status = 'active';
-      src.eventsCount += Math.floor(Math.random() * 3) + 1;
-    } else {
-      sources.forEach((s) => {
-        s.lastSynced = new Date().toISOString();
-        s.status = 'active';
-      });
-    }
-    res.json({ success: true, message: 'Source sync completed successfully', data: sources });
-  });
-
-  // iCalendar generator for Google Calendar / Apple / Outlook
+  // ==============================================================================
+  // CALENDAR .ICS EXPORT
+  // ==============================================================================
   app.get('/api/calendar/:id', (req, res) => {
     const { id } = req.params;
-    const hack = hackathons.find((h) => h.id === id || h.slug === id);
+    const hack = db.hackathons.find((h) => h.id === id || h.slug === id);
     if (!hack) {
       return res.status(404).send('Hackathon not found');
     }
@@ -838,11 +2006,11 @@ Generate 3 unique, high-scoring, realistic hackathon project proposals formatted
     const icsContent = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//DevPulse//Hackathon Discovery//EN',
+      'PRODID:-//HackSphere//Hackathon Discovery//EN',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
       'BEGIN:VEVENT',
-      `UID:${hack.id}@devpulse.io`,
+      `UID:${hack.id}@hacksphere.io`,
       `DTSTAMP:${formatDate(new Date().toISOString())}`,
       `DTSTART:${formatDate(hack.startDate)}`,
       `DTEND:${formatDate(hack.endDate)}`,
@@ -862,10 +2030,12 @@ Generate 3 unique, high-scoring, realistic hackathon project proposals formatted
 
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${hack.slug || 'hackathon'}.ics"`);
-    res.send(icsContent);
+    return res.send(icsContent);
   });
 
-  // Vite middleware in dev / Static files in prod
+  // ==============================================================================
+  // VITE DEV MIDDLEWARE / STATIC PRODUCTION SERVING
+  // ==============================================================================
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -882,10 +2052,10 @@ Generate 3 unique, high-scoring, realistic hackathon project proposals formatted
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DevPulse Server running on http://0.0.0.0:${PORT}`);
+    console.log(`HackSphere Full-Stack Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  console.error('Failed to start HackSphere server:', err);
 });

@@ -39,6 +39,7 @@ import {
   calculateReadingTime,
   getRegistrationProgress
 } from '../utils/formatters';
+import { aiApi } from '../services/api';
 
 interface EventDetailModalProps {
   hackathon: Hackathon | null;
@@ -126,17 +127,12 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
     if (!hackathon) return;
     setIsGeneratingPitch(true);
     try {
-      const res = await fetch('/api/ai/pitch-helper', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hackathonId: hackathon.id,
-          userSkills: hackathon.technologies,
-          problemTheme: customPitchTheme || 'High prize winning prototype',
-        }),
+      const data = await aiApi.generatePitch({
+        hackathonId: hackathon.id,
+        userSkills: hackathon.technologies,
+        problemTheme: customPitchTheme || 'High prize winning prototype',
       });
-      const data = await res.json();
-      if (data.success && data.ideas) {
+      if (data && data.ideas) {
         setPitchIdeas(data.ideas);
         triggerConfetti();
       }
