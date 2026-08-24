@@ -12,17 +12,25 @@ import {
   Mail, 
   X,
   Code,
-  UserCheck
+  UserCheck,
+  MessageSquare,
+  Flame,
+  Radio,
+  ExternalLink,
+  Crown
 } from 'lucide-react';
-import { TeamListing, Hackathon } from '../types';
+import { TeamListing, Hackathon, UserProfile } from '../types';
 import { triggerConfetti } from '../utils/formatters';
+import { TeamChatRoom } from './TeamChatRoom';
 
 interface TeamFinderSectionProps {
   teams: TeamListing[];
   hackathons: Hackathon[];
   onCreateTeam: (newTeam: Partial<TeamListing>) => void;
-  onJoinTeam: (teamId: string, applicant: { name: string; role: string; email: string }) => void;
+  onJoinTeam: (teamId: string, applicant: { name: string; role: string; email: string }) => Promise<any> | void;
   preselectedHackathon?: Hackathon | null;
+  currentUser?: any;
+  userProfile?: UserProfile;
 }
 
 const ROLES_LIST = [
@@ -42,11 +50,15 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
   onCreateTeam,
   onJoinTeam,
   preselectedHackathon,
+  currentUser,
+  userProfile,
 }) => {
+  const [activeTab, setActiveTab] = useState<'all' | 'my-squads'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('All Roles');
   const [createModalOpen, setCreateModalOpen] = useState(Boolean(preselectedHackathon));
   const [joinModalTeam, setJoinModalTeam] = useState<TeamListing | null>(null);
+  const [activeChatTeam, setActiveChatTeam] = useState<TeamListing | null>(null);
 
   // Form states for creating a new team
   const [teamName, setTeamName] = useState('');
@@ -54,14 +66,32 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
   const [lookingForRoles, setLookingForRoles] = useState<string[]>(['Frontend Developer', 'AI/ML Engineer']);
   const [skillsRequired, setSkillsRequired] = useState('');
   const [teamDescription, setTeamDescription] = useState('');
-  const [contactEmail, setContactEmail] = useState('kishu.dev@example.com');
+  const [contactEmail, setContactEmail] = useState(currentUser?.email || userProfile?.email || 'aarav.dev@gmail.com');
   const [maxMembers, setMaxMembers] = useState(4);
 
   // Form states for joining a team
-  const [applicantName, setApplicantName] = useState('Kishu');
+  const [applicantName, setApplicantName] = useState(currentUser?.name || userProfile?.name || 'Aarav Sharma');
   const [applicantRole, setApplicantRole] = useState('AI/ML Engineer');
-  const [applicantEmail, setApplicantEmail] = useState('kishu.dev@example.com');
+  const [applicantEmail, setApplicantEmail] = useState(currentUser?.email || userProfile?.email || 'aarav.dev@gmail.com');
   const [joinSuccessMessage, setJoinSuccessMessage] = useState('');
+  const [joinedTeamIds, setJoinedTeamIds] = useState<string[]>([]);
+  const [isJoining, setIsJoining] = useState(false);
+
+  const currentUserId = currentUser?.id || userProfile?.id || 'usr-dev-01';
+  const currentUserName = currentUser?.name || userProfile?.name || 'Aarav Sharma';
+
+  // Check if current user is member or leader of a team
+  const isUserInTeam = (team: TeamListing) => {
+    if (joinedTeamIds.includes(team.id)) return true;
+    if (team.leaderId === currentUserId || team.leadName === currentUserName || team.leaderName === currentUserName) return true;
+    if (team.currentMembers && Array.isArray(team.currentMembers)) {
+      return team.currentMembers.some((m) => {
+        if (typeof m === 'string') return m.toLowerCase() === currentUserName.toLowerCase();
+        return m.userId === currentUserId || m.name?.toLowerCase() === currentUserName.toLowerCase();
+      });
+    }
+    return false;
+  };
 
   const filteredTeams = teams.filter((team) => {
     const skills = team.skillsRequired || team.requiredSkills || [];
@@ -72,196 +102,344 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
       skills.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const matchesRole =
-      selectedRole === 'All Roles' || roles.includes(selectedRole);
+      selectedRole === 'All Roles' ||
+      roles.some((r) => r.toLowerCase().includes(selectedRole.toLowerCase()));
 
-    return matchesSearch && matchesRole;
+    const matchesTab = activeTab === 'all' ? true : isUserInTeam(team);
+
+    return matchesSearch && matchesRole && matchesTab;
   });
+
+  const myTeams = teams.filter((t) => isUserInTeam(t));
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const hack = hackathons.find((h) => h.id === selectedHackathonId);
-    if (!hack || !teamName.trim()) return;
+    if (!teamName.trim()) return;
 
-    onCreateTeam({
-      hackathonId: hack.id,
-      hackathonTitle: hack.title,
+    const chosenHack = hackathons.find((h) => h.id === selectedHackathonId) || hackathons[0];
+
+    const newTeam: Partial<TeamListing> = {
       teamName: teamName.trim(),
-      leadName: 'Kishu',
-      leadEmail: contactEmail.trim(),
-      description: teamDescription.trim() || 'Excited to build an innovative project together!',
-      currentMembers: ['Kishu (Lead)'],
-      maxMembers: Number(maxMembers) || 4,
-      lookingForRoles,
-      skillsRequired: skillsRequired.split(',').map((s) => s.trim()).filter(Boolean),
+      hackathonId: chosenHack ? chosenHack.id : 'hack-1',
+      hackathonTitle: chosenHack ? chosenHack.title : 'Global AI Hackathon',
+      leadName: currentUserName,
       contactEmail: contactEmail.trim(),
-    });
+      lookingForRoles: lookingForRoles.length > 0 ? lookingForRoles : ['Developer'],
+      skillsRequired: skillsRequired.split(',').map((s) => s.trim()).filter(Boolean),
+      maxMembers,
+      teamDescription: teamDescription.trim() || 'Excited to build something impactful together!',
+      status: 'open',
+    };
 
-    triggerConfetti();
+    onCreateTeam(newTeam);
     setCreateModalOpen(false);
-    // Reset form
     setTeamName('');
     setTeamDescription('');
+    setSkillsRequired('');
   };
 
-  const handleJoinSubmit = (e: React.FormEvent) => {
+  const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinModalTeam || !applicantName.trim()) return;
 
-    onJoinTeam(joinModalTeam.id, {
-      name: applicantName.trim(),
-      role: applicantRole.trim(),
-      email: applicantEmail.trim(),
-    });
+    setIsJoining(true);
+    try {
+      await onJoinTeam(joinModalTeam.id, {
+        name: applicantName.trim(),
+        role: applicantRole,
+        email: applicantEmail.trim(),
+      });
 
-    triggerConfetti();
-    setJoinSuccessMessage(`Application sent to ${joinModalTeam.leadName}! They will contact you shortly.`);
-    setTimeout(() => {
-      setJoinSuccessMessage('');
-      setJoinModalTeam(null);
-    }, 2000);
+      setJoinedTeamIds((prev) => [...prev, joinModalTeam.id]);
+      setJoinSuccessMessage(`🎉 Welcome to ${joinModalTeam.teamName}! You are now an active team member.`);
+      triggerConfetti();
+    } catch (err: any) {
+      setJoinSuccessMessage(`Joined ${joinModalTeam.teamName}!`);
+    } finally {
+      setIsJoining(false);
+    }
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-in fade-in duration-300">
       
-      {/* Header & Create Team Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl bg-slate-900/90 border border-white/10 backdrop-blur-xl">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-300 text-xs font-semibold border border-emerald-500/20 mb-2">
-            <Users className="w-3.5 h-3.5" />
-            <span>Collab & Match Network</span>
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Find Teammates & Form Winning Squads</h2>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-            Don't have a team? Join ambitious builders looking for frontend devs, AI researchers, designers, and pitch leaders.
-          </p>
-        </div>
-
-        <button
-          id="open-create-team-modal-btn"
-          onClick={() => setCreateModalOpen(true)}
-          className="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-slate-950" />
-          <span>Post Team Opening</span>
-        </button>
-      </div>
-
-      {/* Search & Role Filter Bar */}
-      <div className="flex flex-col sm:flex-row items-center gap-3">
-        <div className="flex-1 relative w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search teams by hackathon, skills (e.g. PyTorch, Next.js, Figma)..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900/80 border border-white/10 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
-          />
-        </div>
-
-        {/* Role Filter */}
-        <select
-          id="team-role-filter-select"
-          value={selectedRole}
-          onChange={(e) => setSelectedRole(e.target.value)}
-          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-xs text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
-        >
-          {ROLES_LIST.map((r) => (
-            <option key={r} value={r} className="bg-slate-900 text-slate-200">
-              {r}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Teams Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredTeams.map((team) => (
-          <div
-            key={team.id}
-            id={`team-card-${team.id}`}
-            className="p-5 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-emerald-500/40 p-5 flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 shadow-lg"
-          >
-            <div>
-              {/* Target Hackathon Badge */}
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 truncate">
-                  🎯 {team.hackathonTitle}
-                </span>
-                <span className="text-[11px] text-slate-400 shrink-0 font-medium">
-                  👥 {team.currentMembers.length}/{team.maxMembers || 4} Members
-                </span>
-              </div>
-
-              {/* Team Name & Lead */}
-              <h3 className="text-base font-bold text-white mb-1">{team.teamName}</h3>
-              <p className="text-xs text-slate-400 mb-3">
-                Led by <span className="text-slate-200 font-semibold">{team.leadName || team.leaderName || 'Team Lead'}</span>
-              </p>
-
-              {/* Description */}
-              <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed mb-4">
-                {team.description}
-              </p>
-
-              {/* Looking for roles */}
-              <div className="mb-3.5">
-                <p className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                  <UserCheck className="w-3.5 h-3.5" />
-                  Looking For:
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {(team.lookingForRoles || team.lookingFor || ['Developer', 'Designer']).map((r, i) => (
-                    <span
-                      key={i}
-                      className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 border border-emerald-500/30 text-[10px] font-medium"
-                    >
-                      {r}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Required Skills */}
-              <div className="mb-4">
-                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                  Desired Tech Stack:
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {(team.skillsRequired || team.requiredSkills || ['React', 'Python']).map((s, i) => (
-                    <span
-                      key={i}
-                      className="px-2 py-0.5 rounded-md bg-white/5 text-slate-300 border border-white/5 text-[10px]"
-                    >
-                      {s}
-                    </span>
-                  ))}
-                </div>
-              </div>
+      {/* HEADER & QUICK ACTIONS */}
+      <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-white/10 relative overflow-hidden shadow-2xl">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
+              <Radio className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
+              <span>Real-Time Matchmaking & Live Team Chat</span>
             </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              Squad Finder & Teammate Network
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Find co-hackers, join open project squads, and brainstorm in real-time. Once joined, use the squad live chat to coordinate tech stacks, code snippets, and sync meetings.
+            </p>
+          </div>
 
-            {/* Join Team Button */}
-            <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Mail className="w-3 h-3 text-cyan-400" />
-                {team.contactEmail || 'team@devpulse.io'}
-              </span>
+          <div className="flex items-center gap-3 shrink-0 flex-wrap">
+            {myTeams.length > 0 && (
               <button
-                id={`join-team-btn-${team.id}`}
-                onClick={() => setJoinModalTeam(team)}
-                className="px-4 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600 text-emerald-200 hover:text-white border border-emerald-500/40 text-xs font-semibold transition-all cursor-pointer"
+                id="view-my-squad-chats-btn"
+                onClick={() => setActiveTab('my-squads')}
+                className="px-4 py-2.5 rounded-2xl bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-md"
               >
-                Join Team
+                <MessageSquare className="w-4 h-4 text-indigo-400" />
+                <span>My Squad Chats ({myTeams.length})</span>
               </button>
-            </div>
+            )}
+
+            <button
+              id="create-team-btn"
+              onClick={() => setCreateModalOpen(true)}
+              className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/25 flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Post Team Opening</span>
+            </button>
           </div>
-        ))}
+        </div>
       </div>
 
-      {/* CREATE TEAM MODAL */}
+      {/* FILTER & TABS TOOLBAR */}
+      <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-slate-900/60 p-4 rounded-2xl border border-white/5 backdrop-blur-md">
+        {/* Tab switchers */}
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <button
+            id="tab-all-squads"
+            onClick={() => setActiveTab('all')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'all'
+                ? 'bg-white/15 text-white shadow-inner'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>All Open Squads ({teams.length})</span>
+          </button>
+
+          <button
+            id="tab-my-squads"
+            onClick={() => setActiveTab('my-squads')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'my-squads'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+            <span>My Active Teams ({myTeams.length})</span>
+          </button>
+        </div>
+
+        {/* Search & Role Filters */}
+        <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search team, hackathon, tech..."
+              className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 transition-all"
+            />
+          </div>
+
+          <div className="relative w-full sm:w-48">
+            <Filter className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <select
+              value={selectedRole}
+              onChange={(e) => setSelectedRole(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-slate-200 focus:outline-none focus:border-cyan-400 transition-all appearance-none cursor-pointer"
+            >
+              {ROLES_LIST.map((role) => (
+                <option key={role} value={role} className="bg-slate-900 text-white">
+                  {role}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* TEAM CARDS GRID */}
+      {filteredTeams.length === 0 ? (
+        <div className="py-20 text-center rounded-3xl bg-slate-900/40 border border-white/5 space-y-3">
+          <Users className="w-12 h-12 text-slate-600 mx-auto" />
+          <h3 className="text-base font-bold text-white">
+            {activeTab === 'my-squads' ? 'No Joined Squads Yet' : 'No Matching Squads Found'}
+          </h3>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            {activeTab === 'my-squads'
+              ? 'Join open teams from the "All Open Squads" tab or post your own opening to unlock live teammate chats!'
+              : 'Try adjusting your search criteria or create a new team listing for your hackathon.'}
+          </p>
+          {activeTab === 'my-squads' ? (
+            <button
+              onClick={() => setActiveTab('all')}
+              className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-all cursor-pointer"
+            >
+              Browse Open Squads
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedRole('All Roles');
+              }}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-all cursor-pointer"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredTeams.map((team) => {
+            const isMember = isUserInTeam(team);
+            const skills = team.skillsRequired || team.requiredSkills || [];
+            const roles = team.lookingForRoles || team.lookingFor || [];
+            const members = team.currentMembers || [];
+            const isFull = (members.length || 1) >= (team.maxMembers || 4);
+
+            return (
+              <div
+                key={team.id}
+                id={`team-card-${team.id}`}
+                className={`p-6 rounded-3xl bg-slate-900/80 border transition-all duration-300 flex flex-col justify-between space-y-5 group hover:-translate-y-1 hover:shadow-xl ${
+                  isMember
+                    ? 'border-emerald-500/40 hover:border-emerald-400/80 shadow-emerald-500/5'
+                    : 'border-white/10 hover:border-cyan-500/40 shadow-black/50'
+                }`}
+              >
+                <div className="space-y-4">
+                  {/* Card Header */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-base font-extrabold text-white group-hover:text-cyan-300 transition-colors truncate">
+                          {team.teamName}
+                        </h3>
+                        {isMember && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <span>Joined</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <span className="inline-block text-[11px] font-semibold text-indigo-400 truncate">
+                        🎯 {team.hackathonTitle}
+                      </span>
+                    </div>
+
+                    <div className="shrink-0 px-2.5 py-1 rounded-xl bg-slate-950 border border-white/10 text-[11px] font-bold text-slate-300">
+                      👥 {members.length || 1}/{team.maxMembers || 4}
+                    </div>
+                  </div>
+
+                  {/* Team Description */}
+                  <p className="text-xs text-slate-300 leading-relaxed line-clamp-3">
+                    {team.teamDescription || 'Passionate builders looking for teammates to collaborate, build, and pitch an winning project.'}
+                  </p>
+
+                  {/* Looking for Roles */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      Looking for:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {roles.map((role, idx) => (
+                        <span
+                          key={idx}
+                          className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-[11px] font-medium"
+                        >
+                          {role}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Required Tech Stack */}
+                  {skills.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        Tech Stack:
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {skills.map((skill, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-slate-300 text-[10px]"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Controls & Live Chat Trigger */}
+                <div className="pt-4 border-t border-white/10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-6 h-6 rounded-full bg-slate-800 border border-white/10 flex items-center justify-center text-[10px] font-bold text-white shrink-0">
+                      👑
+                    </div>
+                    <span className="text-xs text-slate-400 truncate">
+                      {team.leadName || team.leaderName || 'Squad Lead'}
+                    </span>
+                  </div>
+
+                  {isMember ? (
+                    <button
+                      id={`open-team-chat-btn-${team.id}`}
+                      onClick={() => setActiveChatTeam(team)}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer transition-all"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Live Chat</span>
+                    </button>
+                  ) : (
+                    <button
+                      id={`join-team-btn-${team.id}`}
+                      disabled={isFull}
+                      onClick={() => {
+                        setJoinModalTeam(team);
+                        setJoinSuccessMessage('');
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        isFull
+                          ? 'bg-slate-800 text-slate-500 border border-white/5 cursor-not-allowed'
+                          : 'bg-emerald-600/30 hover:bg-emerald-600 text-emerald-200 hover:text-white border border-emerald-500/40 shadow-sm'
+                      }`}
+                    >
+                      {isFull ? 'Squad Full' : 'Join Team'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ACTIVE REAL-TIME CHAT ROOM MODAL */}
+      {activeChatTeam && (
+        <TeamChatRoom
+          team={activeChatTeam}
+          currentUser={currentUser}
+          userProfile={userProfile}
+          onClose={() => setActiveChatTeam(null)}
+        />
+      )}
+
+      {/* CREATE TEAM OPENING MODAL */}
       {createModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
           <div className="relative w-full max-w-lg rounded-3xl bg-slate-900 border border-white/15 shadow-2xl p-6 sm:p-7 space-y-4">
             <button
               onClick={() => setCreateModalOpen(false)}
@@ -271,8 +449,13 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
             </button>
 
             <div className="flex items-center gap-2.5">
-              <Users className="w-5 h-5 text-emerald-400" />
-              <h3 className="text-lg font-bold text-white">Create Team Opening</h3>
+              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">Post Team Opening</h3>
+                <p className="text-xs text-slate-400">Recruit builders and automatically unlock real-time team chat</p>
+              </div>
             </div>
 
             <form onSubmit={handleCreateSubmit} className="space-y-3.5 text-xs text-slate-200">
@@ -322,7 +505,7 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
                   type="text"
                   value={skillsRequired}
                   onChange={(e) => setSkillsRequired(e.target.value)}
-                  placeholder="React, PyTorch, LangChain, Tailwind"
+                  placeholder="React, PyTorch, Gemini API, Tailwind"
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-white focus:outline-none focus:border-cyan-400"
                 />
               </div>
@@ -333,7 +516,7 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
                   rows={2}
                   value={teamDescription}
                   onChange={(e) => setTeamDescription(e.target.value)}
-                  placeholder="We are building an autonomous drone telemetry analyzer..."
+                  placeholder="We are building an autonomous telemetry analyzer for urban logistics..."
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-white focus:outline-none focus:border-cyan-400 resize-none"
                 />
               </div>
@@ -375,10 +558,13 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
 
       {/* JOIN TEAM MODAL */}
       {joinModalTeam && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
           <div className="relative w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 shadow-2xl p-6 space-y-4">
             <button
-              onClick={() => setJoinModalTeam(null)}
+              onClick={() => {
+                setJoinModalTeam(null);
+                setJoinSuccessMessage('');
+              }}
               className="absolute top-5 right-5 p-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white"
             >
               <X className="w-4 h-4" />
@@ -392,12 +578,27 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
             </p>
 
             {joinSuccessMessage ? (
-              <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{joinSuccessMessage}</span>
+              <div className="space-y-4 pt-2">
+                <div className="p-4 rounded-2xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2.5">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="font-semibold">{joinSuccessMessage}</span>
+                </div>
+                <button
+                  id="join-modal-open-chat-btn"
+                  onClick={() => {
+                    const joined = joinModalTeam;
+                    setJoinModalTeam(null);
+                    setJoinSuccessMessage('');
+                    setActiveChatTeam(joined);
+                  }}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>Open Real-Time Squad Chat Now</span>
+                </button>
               </div>
             ) : (
-              <form onSubmit={handleJoinSubmit} className="space-y-3 text-xs text-slate-200">
+              <form onSubmit={handleJoinSubmit} className="space-y-3.5 text-xs text-slate-200">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Your Name</label>
                   <input
@@ -421,7 +622,9 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
                         {r}
                       </option>
                     ))}
-                    <option value="General Builder">Full-Stack Builder</option>
+                    <option value="Full-Stack Developer">Full-Stack Developer</option>
+                    <option value="AI/ML Engineer">AI/ML Engineer</option>
+                    <option value="Product / Pitch Lead">Product / Pitch Lead</option>
                   </select>
                 </div>
 
@@ -439,9 +642,11 @@ export const TeamFinderSection: React.FC<TeamFinderSectionProps> = ({
                 <button
                   type="submit"
                   id="submit-join-team-btn"
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all shadow-md cursor-pointer"
+                  disabled={isJoining}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all shadow-md shadow-emerald-500/20 cursor-pointer flex items-center justify-center gap-2"
                 >
-                  Send Join Request
+                  <UserCheck className="w-4 h-4" />
+                  <span>{isJoining ? 'Joining Squad...' : 'Join Squad & Start Chatting'}</span>
                 </button>
               </form>
             )}

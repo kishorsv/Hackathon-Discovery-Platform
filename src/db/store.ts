@@ -143,6 +143,19 @@ export interface NotificationRecord {
   createdAt: string;
 }
 
+export interface ChatMessageRecord {
+  id: string;
+  teamId: string;
+  senderId: string;
+  senderName: string;
+  senderRole?: string;
+  senderAvatar?: string;
+  content: string;
+  type: 'text' | 'system' | 'code' | 'idea' | 'link';
+  codeLanguage?: string;
+  createdAt: string;
+}
+
 export interface ReportRecord {
   id: string;
   userId?: string;
@@ -299,6 +312,7 @@ class DatabaseStore {
   public teamInvitations: TeamInvitationRecord[] = [];
   public savedHackathons: SavedHackathonRecord[] = [];
   public notifications: NotificationRecord[] = [];
+  public chatMessages: ChatMessageRecord[] = [];
   public reports: ReportRecord[] = [];
   public analyticsLogs: AnalyticsLog[] = [];
 
@@ -513,8 +527,83 @@ class DatabaseStore {
       createdAt: new Date(Date.now() - 86400000).toISOString(),
     });
 
-    // 6. Recalculate event statuses initially
+    // 6. Seed Sample Team Chat Messages
+    const sampleTeams = this.teams.slice(0, 4);
+    if (sampleTeams.length > 0) {
+      const t1 = sampleTeams[0];
+      this.chatMessages.push(
+        {
+          id: 'msg-1',
+          teamId: t1.id,
+          senderId: 'usr-dev-01',
+          senderName: 'Aarav Sharma',
+          senderRole: 'Team Lead',
+          senderAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+          content: `Hey team! Excited to work on our project for ${t1.hackathonTitle}. I set up the initial monorepo architecture with Vite + Express.`,
+          type: 'text',
+          createdAt: new Date(Date.now() - 7200000).toISOString(),
+        },
+        {
+          id: 'msg-2',
+          teamId: t1.id,
+          senderId: 'usr-dev-01',
+          senderName: 'Aarav Sharma',
+          senderRole: 'Team Lead',
+          senderAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+          content: `Here is our core project roadmap:\n1. Gemini multimodal embedding pipeline\n2. Real-time telemetry dashboard\n3. Slide pitch presentation deck`,
+          type: 'idea',
+          createdAt: new Date(Date.now() - 3600000).toISOString(),
+        },
+        {
+          id: 'msg-3',
+          teamId: t1.id,
+          senderId: 'usr-demo-02',
+          senderName: 'Priya Patel',
+          senderRole: 'Frontend Developer',
+          senderAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
+          content: `Awesome! I've started building the high-contrast UI components with Tailwind CSS and Motion transitions. Let's sync up tonight! 🚀`,
+          type: 'text',
+          createdAt: new Date(Date.now() - 1800000).toISOString(),
+        }
+      );
+
+      if (sampleTeams.length > 1) {
+        const t2 = sampleTeams[1];
+        this.chatMessages.push(
+          {
+            id: 'msg-4',
+            teamId: t2.id,
+            senderId: 'usr-dev-01',
+            senderName: 'Aarav Sharma',
+            senderRole: 'Team Lead',
+            senderAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+            content: `Welcome to the squad! Let's lock in our problem statement and dataset before the sprint kick-off.`,
+            type: 'text',
+            createdAt: new Date(Date.now() - 5400000).toISOString(),
+          }
+        );
+      }
+    }
+
+    // 7. Recalculate event statuses initially
     this.updateAllEventStatuses();
+  }
+
+  // ==========================================
+  // CHAT METHODS
+  // ==========================================
+  public getTeamMessages(teamId: string): ChatMessageRecord[] {
+    return this.chatMessages.filter((m) => m.teamId === teamId);
+  }
+
+  public addChatMessage(msg: Omit<ChatMessageRecord, 'id' | 'createdAt'>): ChatMessageRecord {
+    const record: ChatMessageRecord = {
+      ...msg,
+      id: `msg-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    this.chatMessages.push(record);
+    return record;
   }
 
   // ==========================================

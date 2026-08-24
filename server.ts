@@ -1,4 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
+import http from 'http';
+import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
@@ -9,6 +11,7 @@ import {
   HackathonRecord,
   TeamRecord,
   TeamInvitationRecord,
+  ChatMessageRecord,
   hashPassword,
   verifyPassword,
   generateToken,
@@ -183,6 +186,191 @@ async function callGeminiSafe(ai: GoogleGenAI | null, params: GeminiCallParams):
 async function startServer() {
   const app = express();
   const PORT = 3000;
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  interface ExtendedWebSocket extends WebSocket {
+    isAlive?: boolean;
+    userId?: string;
+    userName?: string;
+    userRole?: string;
+    userAvatar?: string;
+    currentTeamId?: string;
+  }
+
+  // Room tracking: Map<teamId, Set<ExtendedWebSocket>>
+  const teamRooms = new Map<string, Set<ExtendedWebSocket>>();
+
+  function broadcastToTeam(teamId: string, payload: any, excludeWs?: ExtendedWebSocket) {
+    const clients = teamRooms.get(teamId);
+    if (!clients) return;
+    const msg = JSON.stringify(payload);
+    for (const client of clients) {
+      if (client !== excludeWs && client.readyState === WebSocket.OPEN) {
+        client.send(msg);
+      }
+    }
+  }
+
+  function getOnlineMembers(teamId: string) {
+    const clients = teamRooms.get(teamId);
+    if (!clients) return [];
+    const memberMap = new Map<string, { id: string; name: string; role?: string; avatar?: string }>();
+    for (const client of clients) {
+      if (client.userId) {
+        memberMap.set(client.userId, {
+          id: client.userId,
+          name: client.userName || 'Teammate',
+          role: client.userRole || 'Developer',
+          avatar: client.userAvatar,
+        });
+      }
+    }
+    return Array.from(memberMap.values());
+  }
+
+  wss.on('connection', (ws: ExtendedWebSocket) => {
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+
+    ws.on('message', (raw) => {
+      try {
+        const data = JSON.parse(raw.toString());
+        const { type, teamId, user, content, messageType, codeLanguage, isTyping } = data;
+
+        if (type === 'join_team' && teamId) {
+          // Leave any previously joined room
+          if (ws.currentTeamId && ws.currentTeamId !== teamId) {
+            const oldRoom = teamRooms.get(ws.currentTeamId);
+            if (oldRoom) {
+              oldRoom.delete(ws);
+              broadcastToTeam(ws.currentTeamId, {
+                type: 'presence_update',
+                teamId: ws.currentTeamId,
+                onlineUsers: getOnlineMembers(ws.currentTeamId),
+              });
+            }
+          }
+
+          ws.currentTeamId = teamId;
+          if (user) {
+            ws.userId = user.id || ws.userId || `u-${Date.now()}`;
+            ws.userName = user.name || ws.userName || 'Teammate';
+            ws.userRole = user.role || ws.userRole || 'Developer';
+            ws.userAvatar = user.avatar || ws.userAvatar;
+          }
+
+          if (!teamRooms.has(teamId)) {
+            teamRooms.set(teamId, new Set());
+          }
+          teamRooms.get(teamId)!.add(ws);
+
+          const teamMessages = db.getTeamMessages(teamId);
+          const teamMembers = db.teamMembers.filter((m) => m.teamId === teamId);
+          const onlineUsers = getOnlineMembers(teamId);
+
+          // Reply with init data
+          ws.send(
+            JSON.stringify({
+              type: 'init_chat',
+              teamId,
+              messages: teamMessages,
+              members: teamMembers,
+              onlineUsers,
+            })
+          );
+
+          // Broadcast presence update to others
+          broadcastToTeam(
+            teamId,
+            {
+              type: 'presence_update',
+              teamId,
+              onlineUsers,
+            },
+            ws
+          );
+        } else if (type === 'send_message' && teamId && content) {
+          const senderId = user?.id || ws.userId || 'usr-dev-01';
+          const senderName = user?.name || ws.userName || 'Teammate';
+          const senderRole = user?.role || ws.userRole || 'Developer';
+          const senderAvatar = user?.avatar || ws.userAvatar;
+
+          const newMsg = db.addChatMessage({
+            teamId,
+            senderId,
+            senderName,
+            senderRole,
+            senderAvatar,
+            content: String(content).trim(),
+            type: (messageType as any) || 'text',
+            codeLanguage: codeLanguage || undefined,
+          });
+
+          // Broadcast to everyone in the room
+          broadcastToTeam(teamId, {
+            type: 'new_message',
+            teamId,
+            message: newMsg,
+          });
+        } else if (type === 'typing' && teamId) {
+          broadcastToTeam(
+            teamId,
+            {
+              type: 'typing',
+              teamId,
+              userId: user?.id || ws.userId,
+              userName: user?.name || ws.userName || 'Teammate',
+              isTyping: Boolean(isTyping),
+            },
+            ws
+          );
+        } else if (type === 'leave_team' && teamId) {
+          const room = teamRooms.get(teamId);
+          if (room) {
+            room.delete(ws);
+            broadcastToTeam(teamId, {
+              type: 'presence_update',
+              teamId,
+              onlineUsers: getOnlineMembers(teamId),
+            });
+          }
+          ws.currentTeamId = undefined;
+        }
+      } catch (err) {
+        console.error('[WebSocket message parse error]', err);
+      }
+    });
+
+    ws.on('close', () => {
+      if (ws.currentTeamId) {
+        const room = teamRooms.get(ws.currentTeamId);
+        if (room) {
+          room.delete(ws);
+          broadcastToTeam(ws.currentTeamId, {
+            type: 'presence_update',
+            teamId: ws.currentTeamId,
+            onlineUsers: getOnlineMembers(ws.currentTeamId),
+          });
+        }
+      }
+    });
+  });
+
+  // Keep-alive ping interval
+  const pingTimer = setInterval(() => {
+    wss.clients.forEach((client: any) => {
+      if (!client.isAlive) {
+        return client.terminate();
+      }
+      client.isAlive = false;
+      client.ping();
+    });
+  }, 25000);
+
+  wss.on('close', () => clearInterval(pingTimer));
 
   // JSON Body parser with reasonable limits for poster uploads & bulk CSV
   app.use(express.json({ limit: '10mb' }));
@@ -1039,6 +1227,21 @@ async function startServer() {
       team.status = 'full';
     }
 
+    // Add system notification in team chat
+    const sysMsg = db.addChatMessage({
+      teamId: team.id,
+      senderId: 'system',
+      senderName: 'System',
+      senderRole: 'Notice',
+      content: `🎉 ${memberName} joined the team as ${role || userRole || 'Developer'}!`,
+      type: 'system',
+    });
+    broadcastToTeam(team.id, {
+      type: 'new_message',
+      teamId: team.id,
+      message: sysMsg,
+    });
+
     // Notify team leader
     db.notifications.push({
       id: `notif-${Date.now().toString(36)}`,
@@ -1060,6 +1263,112 @@ async function startServer() {
         ...team,
         members: updatedMembers,
       },
+    });
+  });
+
+  // GET /api/teams/:id/messages (Fetch historical team chat)
+  app.get('/api/teams/:id/messages', optionalAuth, (req, res) => {
+    const { id } = req.params;
+    const team = db.teams.find((t) => t.id === id);
+    if (!team) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Team not found.' },
+      });
+    }
+
+    const messages = db.getTeamMessages(id);
+    const members = db.teamMembers.filter((m) => m.teamId === id);
+    const onlineUsers = getOnlineMembers(id);
+
+    return res.json({
+      success: true,
+      data: {
+        teamId: id,
+        teamName: team.name,
+        messages,
+        members,
+        onlineUsers,
+      },
+      messages,
+    });
+  });
+
+  // POST /api/teams/:id/messages (Post message to team chat via REST & broadcast)
+  app.post('/api/teams/:id/messages', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const { content, type, codeLanguage, senderName, senderRole, senderAvatar } = req.body;
+
+    const team = db.teams.find((t) => t.id === id);
+    if (!team) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Team not found.' },
+      });
+    }
+
+    if (!content || !String(content).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Message content is required.' },
+      });
+    }
+
+    const senderId = req.user?.id || 'usr-dev-01';
+    const sName = req.user?.name || senderName || 'Aarav Sharma';
+    const sRole = req.user?.role === 'ADMIN' ? 'Admin' : senderRole || 'Developer';
+    const sAvatar = senderAvatar || (req.user?.id ? db.users.find((u) => u.id === req.user?.id)?.image : undefined);
+
+    const newMsg = db.addChatMessage({
+      teamId: id,
+      senderId,
+      senderName: sName,
+      senderRole: sRole,
+      senderAvatar: sAvatar,
+      content: String(content).trim(),
+      type: type || 'text',
+      codeLanguage,
+    });
+
+    // Broadcast to active WebSocket connections in this team room
+    broadcastToTeam(id, {
+      type: 'new_message',
+      teamId: id,
+      message: newMsg,
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: newMsg,
+      message: newMsg,
+    });
+  });
+
+  // GET /api/teams/user/my-teams (Get user's joined teams)
+  app.get('/api/teams/user/my-teams', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.user?.id || 'usr-dev-01';
+    const memberTeamIds = db.teamMembers.filter((m) => m.userId === userId).map((m) => m.teamId);
+    const ledTeamIds = db.teams.filter((t) => t.leaderId === userId).map((t) => t.id);
+    const allUserTeamIds = Array.from(new Set([...memberTeamIds, ...ledTeamIds]));
+
+    const userTeams = db.teams
+      .filter((t) => allUserTeamIds.includes(t.id))
+      .map((t) => {
+        const members = db.teamMembers.filter((m) => m.teamId === t.id);
+        const messages = db.getTeamMessages(t.id);
+        const lastMsg = messages[messages.length - 1];
+        return {
+          ...t,
+          members,
+          currentMembers: members,
+          messageCount: messages.length,
+          lastMessage: lastMsg,
+        };
+      });
+
+    return res.json({
+      success: true,
+      data: userTeams,
     });
   });
 
@@ -2051,8 +2360,8 @@ Generate 3 unique, high-scoring, realistic hackathon project proposals formatted
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`HackSphere Full-Stack Server running on http://0.0.0.0:${PORT}`);
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`HackSphere Full-Stack Server & WebSocket running on http://0.0.0.0:${PORT}`);
   });
 }
 

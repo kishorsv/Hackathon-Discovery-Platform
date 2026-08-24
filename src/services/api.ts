@@ -275,6 +275,38 @@ export const teamApi = {
     });
     return res;
   },
+
+  async getMessages(teamId: string) {
+    const res = await request<{
+      success: boolean;
+      data: { teamId: string; teamName: string; messages: any[]; members: any[]; onlineUsers: any[] };
+      messages: any[];
+    }>(`/api/teams/${teamId}/messages`);
+    return res.data;
+  },
+
+  async sendMessage(
+    teamId: string,
+    params: {
+      content: string;
+      type?: 'text' | 'code' | 'idea' | 'link';
+      codeLanguage?: string;
+      senderName?: string;
+      senderRole?: string;
+      senderAvatar?: string;
+    }
+  ) {
+    const res = await request<{ success: boolean; data: any; message: any }>(`/api/teams/${teamId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+    return res.data || res.message;
+  },
+
+  async getMyTeams() {
+    const res = await request<{ success: boolean; data: any[] }>('/api/teams/user/my-teams');
+    return res.data || [];
+  },
 };
 
 // ==========================================

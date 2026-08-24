@@ -549,7 +549,7 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW B: TEAM FINDER */}
+        {/* VIEW B: TEAM FINDER & SQUAD CHAT */}
         {activeTab === 'teams' && (
           <TeamFinderSection
             teams={teams}
@@ -557,6 +557,8 @@ export default function App() {
             onCreateTeam={handleCreateTeam}
             onJoinTeam={handleJoinTeam}
             preselectedHackathon={preselectedHackathonForTeam}
+            currentUser={currentUser}
+            userProfile={userProfile}
           />
         )}
 

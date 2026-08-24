@@ -73,10 +73,13 @@ export interface Hackathon {
 }
 
 export interface TeamMember {
+  id?: string;
+  userId?: string;
   name: string;
   role: string;
   avatar?: string;
   college?: string;
+  joinedAt?: string;
 }
 
 export interface TeamListing {
@@ -86,10 +89,12 @@ export interface TeamListing {
   teamName: string;
   leadName?: string;
   leaderName?: string;
+  leaderId?: string;
   leadEmail?: string;
   leaderAvatar?: string;
   leaderCollege?: string;
-  description: string;
+  description?: string;
+  teamDescription?: string;
   currentMembers: (string | TeamMember)[];
   maxMembers?: number;
   lookingForRoles?: string[];
@@ -170,4 +175,24 @@ export interface NotificationItem {
   timestamp: string;
   read: boolean;
   hackathonId?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  teamId: string;
+  senderId: string;
+  senderName: string;
+  senderRole?: string;
+  senderAvatar?: string;
+  content: string;
+  timestamp: string;
+  type?: 'text' | 'system' | 'code' | 'idea' | 'link';
+  codeLanguage?: string;
+}
+
+export interface TeamOnlineUser {
+  id: string;
+  name: string;
+  role?: string;
+  avatar?: string;
 }
