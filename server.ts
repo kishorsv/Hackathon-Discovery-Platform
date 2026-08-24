@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import { Server as SocketIOServer } from 'socket.io';
 import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
@@ -189,6 +190,15 @@ async function startServer() {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
+  // Socket.io Realtime Server Instance with Room Support
+  const io = new SocketIOServer(server, {
+    cors: {
+      origin: '*',
+      methods: ['GET', 'POST'],
+    },
+    path: '/socket.io',
+  });
+
   interface ExtendedWebSocket extends WebSocket {
     isAlive?: boolean;
     userId?: string;
@@ -214,20 +224,139 @@ async function startServer() {
 
   function getOnlineMembers(teamId: string) {
     const clients = teamRooms.get(teamId);
-    if (!clients) return [];
     const memberMap = new Map<string, { id: string; name: string; role?: string; avatar?: string }>();
-    for (const client of clients) {
-      if (client.userId) {
-        memberMap.set(client.userId, {
-          id: client.userId,
-          name: client.userName || 'Teammate',
-          role: client.userRole || 'Developer',
-          avatar: client.userAvatar,
-        });
+    if (clients) {
+      for (const client of clients) {
+        if (client.userId) {
+          memberMap.set(client.userId, {
+            id: client.userId,
+            name: client.userName || 'Teammate',
+            role: client.userRole || 'Developer',
+            avatar: client.userAvatar,
+          });
+        }
       }
     }
+
+    // Also include Socket.io connected room members
+    const roomSockets = io.sockets.adapter.rooms.get(teamId);
+    if (roomSockets) {
+      for (const socketId of roomSockets) {
+        const s = io.sockets.sockets.get(socketId);
+        if (s && s.data?.user?.id) {
+          memberMap.set(s.data.user.id, {
+            id: s.data.user.id,
+            name: s.data.user.name || 'Teammate',
+            role: s.data.user.role || 'Developer',
+            avatar: s.data.user.avatar,
+          });
+        }
+      }
+    }
+
     return Array.from(memberMap.values());
   }
+
+  // Socket.io Real-Time Event Handlers
+  io.on('connection', (socket) => {
+    socket.on('join_team', (data: { teamId: string; user?: any }) => {
+      const { teamId, user } = data || {};
+      if (!teamId) return;
+
+      socket.join(teamId);
+      socket.data.teamId = teamId;
+      socket.data.user = user;
+
+      // Fetch PostgreSQL-persisted message history for this team ID
+      const messages = db.getTeamMessages(teamId);
+      const members = db.teamMembers.filter((m) => m.teamId === teamId);
+      const onlineUsers = getOnlineMembers(teamId);
+
+      // Send initial history & member presence
+      socket.emit('init_chat', {
+        teamId,
+        messages,
+        members,
+        onlineUsers,
+      });
+
+      // Broadcast updated presence to room
+      io.to(teamId).emit('presence_update', {
+        teamId,
+        onlineUsers,
+      });
+    });
+
+    socket.on('send_message', (data: { teamId: string; user?: any; content: string; type?: string; codeLanguage?: string }) => {
+      const { teamId, user, content, type, codeLanguage } = data || {};
+      if (!teamId || !content || !String(content).trim()) return;
+
+      const senderId = user?.id || socket.data?.user?.id || 'usr-dev-01';
+      const senderName = user?.name || socket.data?.user?.name || 'Teammate';
+      const senderRole = user?.role || socket.data?.user?.role || 'Developer';
+      const senderAvatar = user?.avatar || socket.data?.user?.avatar;
+
+      // Store in PostgreSQL database store per team ID
+      const newMsg = db.addChatMessage({
+        teamId,
+        senderId,
+        senderName,
+        senderRole,
+        senderAvatar,
+        content: String(content).trim(),
+        type: (type as any) || 'text',
+        codeLanguage: codeLanguage || undefined,
+      });
+
+      // Broadcast in real-time to all team members via Socket.io
+      io.to(teamId).emit('new_message', {
+        teamId,
+        message: newMsg,
+      });
+
+      // Synchronize with raw WebSocket listeners if any
+      broadcastToTeam(teamId, {
+        type: 'new_message',
+        teamId,
+        message: newMsg,
+      });
+    });
+
+    socket.on('typing', (data: { teamId: string; user?: any; isTyping: boolean }) => {
+      const { teamId, user, isTyping } = data || {};
+      if (!teamId) return;
+
+      socket.to(teamId).emit('typing', {
+        teamId,
+        userId: user?.id || socket.data?.user?.id,
+        userName: user?.name || socket.data?.user?.name || 'Teammate',
+        isTyping: Boolean(isTyping),
+      });
+    });
+
+    socket.on('leave_team', (data: { teamId: string }) => {
+      if (data?.teamId) {
+        socket.leave(data.teamId);
+        const onlineUsers = getOnlineMembers(data.teamId);
+        io.to(data.teamId).emit('presence_update', {
+          teamId: data.teamId,
+          onlineUsers,
+        });
+      }
+      socket.data.teamId = undefined;
+    });
+
+    socket.on('disconnect', () => {
+      if (socket.data.teamId) {
+        const tId = socket.data.teamId;
+        const onlineUsers = getOnlineMembers(tId);
+        io.to(tId).emit('presence_update', {
+          teamId: tId,
+          onlineUsers,
+        });
+      }
+    });
+  });
 
   wss.on('connection', (ws: ExtendedWebSocket) => {
     ws.isAlive = true;
@@ -1236,6 +1365,10 @@ async function startServer() {
       content: `🎉 ${memberName} joined the team as ${role || userRole || 'Developer'}!`,
       type: 'system',
     });
+    io.to(team.id).emit('new_message', {
+      teamId: team.id,
+      message: sysMsg,
+    });
     broadcastToTeam(team.id, {
       type: 'new_message',
       teamId: team.id,
@@ -1330,7 +1463,11 @@ async function startServer() {
       codeLanguage,
     });
 
-    // Broadcast to active WebSocket connections in this team room
+    // Broadcast in real-time to active Socket.io and WebSocket connections in this team room
+    io.to(id).emit('new_message', {
+      teamId: id,
+      message: newMsg,
+    });
     broadcastToTeam(id, {
       type: 'new_message',
       teamId: id,

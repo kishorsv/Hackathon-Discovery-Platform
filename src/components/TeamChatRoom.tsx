@@ -19,8 +19,10 @@ import {
   Crown,
   Info,
   Flame,
-  Clock
+  Clock,
+  Zap
 } from 'lucide-react';
+import { io, Socket } from 'socket.io-client';
 import { TeamListing, ChatMessage, TeamOnlineUser, UserProfile } from '../types';
 import { teamApi } from '../services/api';
 import { triggerConfetti } from '../utils/formatters';
@@ -51,10 +53,9 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
 
-  const socketRef = useRef<WebSocket | null>(null);
+  const socketRef = useRef<Socket | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const currentUserId = currentUser?.id || userProfile?.id || 'usr-dev-01';
   const currentUserName = currentUser?.name || userProfile?.name || 'Aarav Sharma';
@@ -68,7 +69,7 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
     }
   }, []);
 
-  // Fetch initial messages via REST fallback immediately
+  // Fetch initial messages from PostgreSQL database store per team ID via REST immediately
   useEffect(() => {
     let isMounted = true;
     const fetchHistory = async () => {
@@ -83,7 +84,7 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
           }
         }
       } catch (err) {
-        console.error('Error fetching chat history:', err);
+        console.error('Error fetching chat history from DB:', err);
       }
     };
     fetchHistory();
@@ -92,106 +93,93 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
     };
   }, [team.id]);
 
-  // Connect WebSocket
+  // Connect Socket.io Real-Time Room
   useEffect(() => {
-    let ws: WebSocket | null = null;
     let didUnmount = false;
 
-    const connectWs = () => {
+    // Establish Socket.io connection
+    const socket: Socket = io({
+      path: '/socket.io',
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: 10,
+      reconnectionDelay: 1000,
+    });
+
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
       if (didUnmount) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      setIsConnected(true);
 
-      try {
-        ws = new WebSocket(wsUrl);
-        socketRef.current = ws;
+      // Join the team's dedicated real-time room
+      socket.emit('join_team', {
+        teamId: team.id,
+        user: {
+          id: currentUserId,
+          name: currentUserName,
+          role: currentUserRole,
+          avatar: currentUserAvatar,
+        },
+      });
+    });
 
-        ws.onopen = () => {
-          if (didUnmount) return;
-          setIsConnected(true);
-          // Join the team's room
-          ws?.send(
-            JSON.stringify({
-              type: 'join_team',
-              teamId: team.id,
-              user: {
-                id: currentUserId,
-                name: currentUserName,
-                role: currentUserRole,
-                avatar: currentUserAvatar,
-              },
-            })
-          );
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            if (data.type === 'init_chat' && data.teamId === team.id) {
-              if (Array.isArray(data.messages)) {
-                setMessages(data.messages);
-              }
-              if (Array.isArray(data.onlineUsers)) {
-                setOnlineUsers(data.onlineUsers);
-              }
-            } else if (data.type === 'new_message' && data.teamId === team.id) {
-              const incoming: ChatMessage = data.message;
-              setMessages((prev) => {
-                // Idempotent: prevent duplicate message ID
-                if (prev.some((m) => m.id === incoming.id)) return prev;
-                return [...prev, incoming];
-              });
-            } else if (data.type === 'presence_update' && data.teamId === team.id) {
-              if (Array.isArray(data.onlineUsers)) {
-                setOnlineUsers(data.onlineUsers);
-              }
-            } else if (data.type === 'typing' && data.teamId === team.id) {
-              if (data.userId !== currentUserId) {
-                if (data.isTyping) {
-                  setTypingUsers((prev) => Array.from(new Set([...prev, data.userName])));
-                } else {
-                  setTypingUsers((prev) => prev.filter((u) => u !== data.userName));
-                }
-              }
-            }
-          } catch (e) {
-            console.error('Error handling WS message:', e);
-          }
-        };
-
-        ws.onclose = () => {
-          if (didUnmount) return;
-          setIsConnected(false);
-          // Auto reconnect after 3 seconds
-          reconnectTimeoutRef.current = setTimeout(connectWs, 3000);
-        };
-
-        ws.onerror = (err) => {
-          console.warn('[TeamChat] WebSocket status:', err);
-          ws?.close();
-        };
-      } catch (e) {
-        console.error('WebSocket connection error:', e);
-        reconnectTimeoutRef.current = setTimeout(connectWs, 3000);
+    socket.on('init_chat', (data: any) => {
+      if (didUnmount || !data) return;
+      if (data.teamId === team.id) {
+        if (Array.isArray(data.messages)) {
+          setMessages(data.messages);
+        }
+        if (Array.isArray(data.onlineUsers)) {
+          setOnlineUsers(data.onlineUsers);
+        }
       }
-    };
+    });
 
-    connectWs();
+    socket.on('new_message', (data: any) => {
+      if (didUnmount || !data) return;
+      if (data.teamId === team.id && data.message) {
+        const incoming: ChatMessage = data.message;
+        setMessages((prev) => {
+          // Idempotency: prevent duplicate message IDs
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          return [...prev, incoming];
+        });
+      }
+    });
+
+    socket.on('presence_update', (data: any) => {
+      if (didUnmount || !data) return;
+      if (data.teamId === team.id && Array.isArray(data.onlineUsers)) {
+        setOnlineUsers(data.onlineUsers);
+      }
+    });
+
+    socket.on('typing', (data: any) => {
+      if (didUnmount || !data) return;
+      if (data.teamId === team.id && data.userId !== currentUserId) {
+        if (data.isTyping) {
+          setTypingUsers((prev) => Array.from(new Set([...prev, data.userName || 'Teammate'])));
+        } else {
+          setTypingUsers((prev) => prev.filter((u) => u !== data.userName));
+        }
+      }
+    });
+
+    socket.on('disconnect', () => {
+      if (didUnmount) return;
+      setIsConnected(false);
+    });
+
+    socket.on('connect_error', (err) => {
+      console.warn('[Socket.io status]', err);
+    });
 
     return () => {
       didUnmount = true;
-      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-      if (socketRef.current) {
-        if (socketRef.current.readyState === WebSocket.OPEN) {
-          socketRef.current.send(
-            JSON.stringify({
-              type: 'leave_team',
-              teamId: team.id,
-            })
-          );
-        }
-        socketRef.current.close();
-      }
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      socket.emit('leave_team', { teamId: team.id });
+      socket.disconnect();
     };
   }, [team.id, currentUserId, currentUserName, currentUserRole, currentUserAvatar]);
 
@@ -204,27 +192,21 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputText(e.target.value);
 
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
-      socketRef.current.send(
-        JSON.stringify({
-          type: 'typing',
-          teamId: team.id,
-          user: { id: currentUserId, name: currentUserName },
-          isTyping: true,
-        })
-      );
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('typing', {
+        teamId: team.id,
+        user: { id: currentUserId, name: currentUserName },
+        isTyping: true,
+      });
 
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = setTimeout(() => {
-        if (socketRef.current?.readyState === WebSocket.OPEN) {
-          socketRef.current.send(
-            JSON.stringify({
-              type: 'typing',
-              teamId: team.id,
-              user: { id: currentUserId, name: currentUserName },
-              isTyping: false,
-            })
-          );
+        if (socketRef.current?.connected) {
+          socketRef.current.emit('typing', {
+            teamId: team.id,
+            user: { id: currentUserId, name: currentUserName },
+            isTyping: false,
+          });
         }
       }, 1800);
     }
@@ -240,10 +222,12 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
 
     const payload = {
       teamId: team.id,
-      senderId: currentUserId,
-      senderName: currentUserName,
-      senderRole: currentUserRole,
-      senderAvatar: currentUserAvatar,
+      user: {
+        id: currentUserId,
+        name: currentUserName,
+        role: currentUserRole,
+        avatar: currentUserAvatar,
+      },
       content,
       type: messageType,
       codeLanguage: messageType === 'code' ? codeLanguage : undefined,
@@ -267,17 +251,11 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
     setInputText('');
 
     try {
-      // 1. If WebSocket is connected, send via WS
-      if (socketRef.current?.readyState === WebSocket.OPEN) {
-        socketRef.current.send(
-          JSON.stringify({
-            type: 'send_message',
-            ...payload,
-            messageType: messageType,
-          })
-        );
+      if (socketRef.current?.connected) {
+        // Broadcast and persist via Socket.io
+        socketRef.current.emit('send_message', payload);
       } else {
-        // 2. Fallback to REST API
+        // Fallback to PostgreSQL REST API
         await teamApi.sendMessage(team.id, {
           content,
           type: messageType,
@@ -288,7 +266,7 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
         });
       }
     } catch (err) {
-      console.error('Error posting chat message:', err);
+      console.error('Error posting chat message to database:', err);
     } finally {
       setIsSending(false);
       setMessageType('text');
@@ -369,13 +347,13 @@ export const TeamChatRoom: React.FC<TeamChatRoomProps> = ({
                 <span className="flex items-center gap-1">
                   {isConnected ? (
                     <>
-                      <Wifi className="w-3 h-3 text-emerald-400" />
-                      <span className="text-emerald-300 font-medium">Real-Time Sync Live</span>
+                      <Zap className="w-3 h-3 text-emerald-400 fill-emerald-400/20" />
+                      <span className="text-emerald-300 font-medium">Socket.io Realtime Sync</span>
                     </>
                   ) : (
                     <>
                       <WifiOff className="w-3 h-3 text-amber-400" />
-                      <span className="text-amber-300">Connecting to Squad...</span>
+                      <span className="text-amber-300">Connecting Socket.io...</span>
                     </>
                   )}
                 </span>
