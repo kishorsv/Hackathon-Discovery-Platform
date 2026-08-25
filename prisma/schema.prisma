@@ -66,6 +66,7 @@ model User {
   teamMemberships     TeamMember[]
   sentInvitations     TeamInvitation[]   @relation("SentInvitations")
   receivedInvitations TeamInvitation[]   @relation("ReceivedInvitations")
+  chatMessages        ChatMessage[]      @relation("UserChatMessages")
   savedHackathons     SavedHackathon[]
   notifications       Notification[]
   reports             Report[]
@@ -144,8 +145,28 @@ model Team {
   // Relations
   members     TeamMember[]
   invitations TeamInvitation[]
+  chatMessages ChatMessage[]
 
   @@map("teams")
+}
+
+model ChatMessage {
+  id           String    @id @default(cuid())
+  teamId       String
+  team         Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  senderId     String
+  sender       User      @relation("UserChatMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  senderName   String?
+  senderRole   String?   @default("Developer")
+  senderAvatar String?
+  content      String
+  type         String    @default("text")
+  codeLanguage String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime? @updatedAt
+
+  @@index([teamId, createdAt])
+  @@map("chat_messages")
 }
 
 model TeamMember {

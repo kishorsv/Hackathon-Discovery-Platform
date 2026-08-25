@@ -592,8 +592,42 @@ class DatabaseStore {
   // ==========================================
   // CHAT METHODS
   // ==========================================
-  public getTeamMessages(teamId: string): ChatMessageRecord[] {
-    return this.chatMessages.filter((m) => m.teamId === teamId);
+  public getTeamMessages(
+    teamId: string,
+    options?: { limit?: number; before?: string; search?: string; type?: string }
+  ): ChatMessageRecord[] {
+    let list = this.chatMessages.filter((m) => m.teamId === teamId);
+
+    if (options?.type) {
+      list = list.filter((m) => m.type === options.type);
+    }
+
+    if (options?.search) {
+      const q = options.search.toLowerCase();
+      list = list.filter(
+        (m) =>
+          m.content.toLowerCase().includes(q) ||
+          m.senderName.toLowerCase().includes(q)
+      );
+    }
+
+    if (options?.before) {
+      const beforeTime = new Date(options.before).getTime();
+      list = list.filter((m) => new Date(m.createdAt).getTime() < beforeTime);
+    }
+
+    // Sort chronologically ascending
+    list.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    if (options?.limit && options.limit > 0) {
+      list = list.slice(-options.limit);
+    }
+
+    return list;
+  }
+
+  public getChatMessage(id: string): ChatMessageRecord | undefined {
+    return this.chatMessages.find((m) => m.id === id);
   }
 
   public addChatMessage(msg: Omit<ChatMessageRecord, 'id' | 'createdAt'>): ChatMessageRecord {
@@ -604,6 +638,39 @@ class DatabaseStore {
     };
     this.chatMessages.push(record);
     return record;
+  }
+
+  public deleteChatMessage(id: string, teamId: string, requesterUserId?: string): boolean {
+    const index = this.chatMessages.findIndex((m) => m.id === id && m.teamId === teamId);
+    if (index === -1) return false;
+
+    const team = this.teams.find((t) => t.id === teamId);
+    const msg = this.chatMessages[index];
+
+    // Allowed if sender, team leader, or admin
+    if (
+      requesterUserId &&
+      msg.senderId !== requesterUserId &&
+      team?.leaderId !== requesterUserId &&
+      requesterUserId !== 'usr-admin-01'
+    ) {
+      return false;
+    }
+
+    this.chatMessages.splice(index, 1);
+    return true;
+  }
+
+  public updateChatMessage(id: string, teamId: string, content: string, requesterUserId?: string): ChatMessageRecord | null {
+    const msg = this.chatMessages.find((m) => m.id === id && m.teamId === teamId);
+    if (!msg) return null;
+
+    if (requesterUserId && msg.senderId !== requesterUserId && requesterUserId !== 'usr-admin-01') {
+      return null;
+    }
+
+    msg.content = content;
+    return msg;
   }
 
   // ==========================================

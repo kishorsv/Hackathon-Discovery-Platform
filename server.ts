@@ -1399,9 +1399,11 @@ async function startServer() {
     });
   });
 
-  // GET /api/teams/:id/messages (Fetch historical team chat)
+  // GET /api/teams/:id/messages (Fetch historical team chat with query options)
   app.get('/api/teams/:id/messages', optionalAuth, (req, res) => {
     const { id } = req.params;
+    const { limit, before, search, type } = req.query;
+
     const team = db.teams.find((t) => t.id === id);
     if (!team) {
       return res.status(404).json({
@@ -1410,7 +1412,12 @@ async function startServer() {
       });
     }
 
-    const messages = db.getTeamMessages(id);
+    const messages = db.getTeamMessages(id, {
+      limit: limit ? parseInt(limit as string, 10) : undefined,
+      before: before ? (before as string) : undefined,
+      search: search ? (search as string) : undefined,
+      type: type ? (type as string) : undefined,
+    });
     const members = db.teamMembers.filter((m) => m.teamId === id);
     const onlineUsers = getOnlineMembers(id);
 
@@ -1427,7 +1434,24 @@ async function startServer() {
     });
   });
 
-  // POST /api/teams/:id/messages (Post message to team chat via REST & broadcast)
+  // GET /api/teams/:id/messages/:messageId (Get specific message)
+  app.get('/api/teams/:id/messages/:messageId', optionalAuth, (req, res) => {
+    const { id, messageId } = req.params;
+    const msg = db.getChatMessage(messageId);
+    if (!msg || msg.teamId !== id) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Message not found.' },
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: msg,
+    });
+  });
+
+  // POST /api/teams/:id/messages (Post and persist message to team chat & broadcast)
   app.post('/api/teams/:id/messages', optionalAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const { content, type, codeLanguage, senderName, senderRole, senderAvatar } = req.body;
@@ -1478,6 +1502,74 @@ async function startServer() {
       success: true,
       data: newMsg,
       message: newMsg,
+    });
+  });
+
+  // DELETE /api/teams/:id/messages/:messageId (Delete persisted message)
+  app.delete('/api/teams/:id/messages/:messageId', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const { id, messageId } = req.params;
+    const requesterId = req.user?.id || 'usr-dev-01';
+
+    const success = db.deleteChatMessage(messageId, id, requesterId);
+    if (!success) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND_OR_FORBIDDEN', message: 'Message not found or you lack permission to delete it.' },
+      });
+    }
+
+    // Broadcast deletion event
+    io.to(id).emit('delete_message', {
+      teamId: id,
+      messageId,
+    });
+    broadcastToTeam(id, {
+      type: 'delete_message',
+      teamId: id,
+      messageId,
+    });
+
+    return res.json({
+      success: true,
+      data: { messageId, teamId: id },
+    });
+  });
+
+  // PATCH /api/teams/:id/messages/:messageId (Update persisted message)
+  app.patch('/api/teams/:id/messages/:messageId', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const { id, messageId } = req.params;
+    const { content } = req.body;
+    const requesterId = req.user?.id || 'usr-dev-01';
+
+    if (!content || !String(content).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Updated content is required.' },
+      });
+    }
+
+    const updated = db.updateChatMessage(messageId, id, String(content).trim(), requesterId);
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND_OR_FORBIDDEN', message: 'Message not found or not editable.' },
+      });
+    }
+
+    // Broadcast message update event
+    io.to(id).emit('update_message', {
+      teamId: id,
+      message: updated,
+    });
+    broadcastToTeam(id, {
+      type: 'update_message',
+      teamId: id,
+      message: updated,
+    });
+
+    return res.json({
+      success: true,
+      data: updated,
     });
   });
 

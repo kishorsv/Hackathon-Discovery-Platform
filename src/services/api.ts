@@ -303,6 +303,21 @@ export const teamApi = {
     return res.data || res.message;
   },
 
+  async deleteMessage(teamId: string, messageId: string) {
+    const res = await request<{ success: boolean; data: any }>(`/api/teams/${teamId}/messages/${messageId}`, {
+      method: 'DELETE',
+    });
+    return res;
+  },
+
+  async updateMessage(teamId: string, messageId: string, content: string) {
+    const res = await request<{ success: boolean; data: any }>(`/api/teams/${teamId}/messages/${messageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    });
+    return res.data;
+  },
+
   async getMyTeams() {
     const res = await request<{ success: boolean; data: any[] }>('/api/teams/user/my-teams');
     return res.data || [];
