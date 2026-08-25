@@ -12,6 +12,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { Hackathon } from '../types';
+import { hackathonApi } from '../services/api';
 
 interface QuickActionsMenuProps {
   hackathon: Hackathon;
@@ -67,6 +68,7 @@ export const QuickActionsMenu: React.FC<QuickActionsMenuProps> = ({ hackathon })
               href={registerUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => hackathonApi.recordClick(hackathon.id)}
               whileHover={{ scale: 1.02, x: -2 }}
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.15 }}

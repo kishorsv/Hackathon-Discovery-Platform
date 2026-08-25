@@ -26,6 +26,7 @@ export interface UserRecord {
   linkedin?: string;
   portfolio?: string;
   role: Role;
+  appliedHackathonIds?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -315,6 +316,57 @@ class DatabaseStore {
   public chatMessages: ChatMessageRecord[] = [];
   public reports: ReportRecord[] = [];
   public analyticsLogs: AnalyticsLog[] = [];
+  public sources: Array<{
+    id: string;
+    name: string;
+    type: string;
+    url: string;
+    status: 'active' | 'synced' | 'error';
+    lastSync: string;
+    eventsFound: number;
+    enabled: boolean;
+  }> = [
+    {
+      id: 'src-devfolio',
+      name: 'Devfolio Developer Network',
+      type: 'Aggregator API',
+      url: 'https://devfolio.co/hackathons',
+      status: 'active',
+      lastSync: new Date().toISOString(),
+      eventsFound: 14,
+      enabled: true,
+    },
+    {
+      id: 'src-unstop',
+      name: 'Unstop Competitions & Hackathons',
+      type: 'Campus Aggregator Feed',
+      url: 'https://unstop.com/hackathons',
+      status: 'active',
+      lastSync: new Date().toISOString(),
+      eventsFound: 18,
+      enabled: true,
+    },
+    {
+      id: 'src-mlh',
+      name: 'Major League Hacking (APAC / India)',
+      type: 'Official Global League Feed',
+      url: 'https://mlh.io/seasons/2026/events',
+      status: 'active',
+      lastSync: new Date().toISOString(),
+      eventsFound: 6,
+      enabled: true,
+    },
+    {
+      id: 'src-meity',
+      name: 'Government of India Innovation Feeds (MeitY)',
+      type: 'Gov Direct Portal',
+      url: 'https://innovateindia.mygov.in',
+      status: 'active',
+      lastSync: new Date().toISOString(),
+      eventsFound: 4,
+      enabled: true,
+    },
+  ];
 
   constructor() {
     this.initSeedData();

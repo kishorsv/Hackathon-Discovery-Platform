@@ -189,6 +189,61 @@ export const hackathonApi = {
     });
     return res;
   },
+
+  async recordClick(id: string) {
+    try {
+      const res = await request<{
+        success: boolean;
+        clickCount: number;
+        registrationUrl: string;
+        officialWebsite?: string;
+      }>(`/api/hackathons/${id}/registration-click`, {
+        method: 'POST',
+      });
+      return res;
+    } catch (e) {
+      console.warn('Could not record registration click:', e);
+      return null;
+    }
+  },
+
+  async search(params: {
+    q?: string;
+    city?: string;
+    mode?: string;
+    status?: string;
+    category?: string;
+    technology?: string;
+    teamSize?: number;
+    minPrize?: number;
+    page?: number;
+    limit?: number;
+    sortBy?: string;
+  }) {
+    const searchParams = new URLSearchParams();
+    if (params.q) searchParams.append('q', params.q);
+    if (params.city && params.city !== 'All') searchParams.append('city', params.city);
+    if (params.mode && params.mode !== 'All') searchParams.append('mode', params.mode);
+    if (params.status && params.status !== 'all') searchParams.append('status', params.status);
+    if (params.category && params.category !== 'All') searchParams.append('category', params.category);
+    if (params.technology) searchParams.append('technology', params.technology);
+    if (params.teamSize) searchParams.append('teamSize', params.teamSize.toString());
+    if (params.minPrize) searchParams.append('minPrize', params.minPrize.toString());
+    if (params.page) searchParams.append('page', params.page.toString());
+    if (params.limit) searchParams.append('limit', params.limit.toString());
+    if (params.sortBy) searchParams.append('sortBy', params.sortBy);
+
+    const res = await request<{
+      success: boolean;
+      count: number;
+      total: number;
+      page: number;
+      limit: number;
+      data: Hackathon[];
+      hackathons: Hackathon[];
+    }>(`/api/hackathons/search?${searchParams.toString()}`);
+    return res.data || res.hackathons || [];
+  },
 };
 
 // ==========================================
@@ -391,6 +446,27 @@ export const adminApi = {
     return res.data;
   },
 
+  async verifyHackathon(id: string, verified: 'Verified' | 'Pending' | 'Unverified', verificationNotes?: string) {
+    const res = await request<{ success: boolean; data: Hackathon; message: string }>(`/api/admin/hackathons/${id}/verify`, {
+      method: 'PUT',
+      body: JSON.stringify({ verified, verificationNotes }),
+    });
+    return res.data;
+  },
+
+  async getSystem() {
+    const res = await request<{ success: boolean; data: any }>('/api/admin/system');
+    return res.data;
+  },
+
+  async createHackathon(data: any) {
+    const res = await request<{ success: boolean; data: Hackathon }>('/admin/hackathons/create', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+
   async getUsers() {
     const res = await request<{ success: boolean; count: number; data: any[] }>('/api/admin/users');
     return res.data;
@@ -523,3 +599,40 @@ export const storageApi = {
     });
   },
 };
+
+// ==========================================
+// SYSTEM & HEALTH APIs
+// ==========================================
+export const systemApi = {
+  async getHealth() {
+    const res = await request<{
+      success: boolean;
+      status: string;
+      timestamp: string;
+      database: any;
+      services: any;
+    }>('/api/health');
+    return res;
+  },
+
+  async getDiagnostics() {
+    const res = await request<{
+      success: boolean;
+      data: {
+        systemStatus: string;
+        timestamp: string;
+        uptime: string;
+        memory: any;
+        components: Array<{
+          name: string;
+          status: string;
+          latencyMs: number;
+          details: string;
+        }>;
+        metrics: any;
+      };
+    }>('/api/admin/system');
+    return res.data;
+  },
+};
+

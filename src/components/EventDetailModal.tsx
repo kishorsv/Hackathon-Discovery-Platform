@@ -39,7 +39,7 @@ import {
   calculateReadingTime,
   getRegistrationProgress
 } from '../utils/formatters';
-import { aiApi } from '../services/api';
+import { aiApi, hackathonApi } from '../services/api';
 
 interface EventDetailModalProps {
   hackathon: Hackathon | null;
@@ -770,7 +770,11 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
         {/* Modal Sticky Bottom Registration Bar */}
         <div className="p-4 sm:px-8 bg-slate-950 border-t border-white/10 flex items-center justify-between gap-4">
           <div className="text-xs text-slate-400 hidden sm:block">
-            Verified External URL: <span className="text-slate-200 font-mono">{hackathon.registrationUrl}</span>
+            {hackathon.registrationUrl ? (
+              <>Verified External URL: <span className="text-slate-200 font-mono">{hackathon.registrationUrl}</span></>
+            ) : (
+              <span className="text-amber-400 font-medium">Registration link unavailable for this listing.</span>
+            )}
           </div>
           <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
             <button
@@ -779,16 +783,27 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
             >
               Close
             </button>
-            <a
-              id="sticky-footer-register-btn"
-              href={hackathon.registrationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 px-6 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30 cursor-pointer"
-            >
-              <span>Register Now</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            {hackathon.registrationUrl ? (
+              <a
+                id="sticky-footer-register-btn"
+                href={hackathon.registrationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => hackathonApi.recordClick(hackathon.id)}
+                className="flex items-center gap-2 px-6 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-600/30 cursor-pointer"
+              >
+                <span>Register Now</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            ) : (
+              <button
+                disabled
+                className="flex items-center gap-2 px-6 py-2 rounded-xl bg-slate-800 text-slate-500 text-xs font-semibold uppercase tracking-wider cursor-not-allowed border border-slate-700/50"
+                title="Registration link unavailable"
+              >
+                <span>Registration Unavailable</span>
+              </button>
+            )}
           </div>
         </div>
 

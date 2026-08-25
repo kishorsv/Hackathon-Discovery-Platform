@@ -26,6 +26,7 @@ import {
   getRegistrationProgress, 
   triggerConfetti 
 } from '../utils/formatters';
+import { hackathonApi } from '../services/api';
 
 interface HackathonCardProps {
   hackathon: Hackathon;
@@ -448,21 +449,34 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
           <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
         </button>
 
-        <a
-          id={`register-now-btn-${hackathon.id}`}
-          href={hackathon.registrationUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className={`py-2 px-3.5 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md ${
-            isUrgent
-              ? 'bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 shadow-amber-600/30 animate-pulse'
-              : 'bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 shadow-blue-600/20 hover:shadow-cyan-500/30'
-          }`}
-        >
-          <span>{isUrgent ? 'Apply Now' : 'Register'}</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </a>
+        {hackathon.registrationUrl ? (
+          <a
+            id={`register-now-btn-${hackathon.id}`}
+            href={hackathon.registrationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              e.stopPropagation();
+              hackathonApi.recordClick(hackathon.id);
+            }}
+            className={`py-2 px-3.5 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md ${
+              isUrgent
+                ? 'bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 shadow-amber-600/30 animate-pulse'
+                : 'bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 shadow-blue-600/20 hover:shadow-cyan-500/30'
+            }`}
+          >
+            <span>{isUrgent ? 'Apply Now' : 'Register'}</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        ) : (
+          <button
+            disabled
+            className="py-2 px-3.5 rounded-xl bg-slate-800/80 text-slate-500 border border-slate-700/50 text-xs font-medium cursor-not-allowed"
+            title="Registration link unavailable"
+          >
+            Link Unavailable
+          </button>
+        )}
       </div>
     </motion.div>
   );
