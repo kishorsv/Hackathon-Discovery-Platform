@@ -30,6 +30,7 @@ import { Hackathon } from '../types';
 import { 
   formatCurrency, 
   formatDate, 
+  formatDateTime,
   getTimeRemaining, 
   getRegistrationProgress, 
   triggerConfetti 
@@ -108,6 +109,15 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
 
   const isUrgent = countdown.isUnder48Hours && !countdown.isExpired;
 
+  // Real-time Days Left label formatter for micro badges
+  const getDaysLeftLabel = () => {
+    if (countdown.isExpired) return 'Closed';
+    if (countdown.days > 1) return `${countdown.days} Days Left`;
+    if (countdown.days === 1) return `1 Day ${countdown.hours}h Left`;
+    if (countdown.hours > 0) return `${countdown.hours}h ${countdown.minutes}m Left`;
+    return `${countdown.minutes}m ${countdown.seconds}s Left`;
+  };
+
   return (
     <motion.div
       id={`hackathon-card-${hackathon.id}`}
@@ -176,14 +186,29 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
               <span>Snapshot</span>
             </button>
 
-            {/* Distinct Urgency Badge if under 48 hours */}
-            {isUrgent && (
+            {/* Real-time Days Left Countdown Pill */}
+            {!countdown.isExpired ? (
               <span
-                title="Registration closing in less than 48 hours!"
-                className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-amber-500/20 via-rose-500/20 to-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 shadow-sm shadow-amber-500/20 animate-pulse"
+                id={`days-left-badge-${hackathon.id}`}
+                title={`Registration deadline: ${formatDateTime(hackathon.registrationDeadline)}`}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold font-mono border flex items-center gap-1 shadow-sm transition-all ${
+                  isUrgent
+                    ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/20 to-amber-500/25 text-amber-300 border-amber-500/50 shadow-amber-500/20 animate-pulse'
+                    : 'bg-indigo-500/15 text-indigo-200 border-indigo-500/30 shadow-indigo-500/10'
+                }`}
               >
-                <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                <span>&lt;48h Left</span>
+                {isUrgent ? (
+                  <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400 animate-bounce" />
+                ) : (
+                  <Clock className="w-3 h-3 text-cyan-400" />
+                )}
+                <span>{getDaysLeftLabel()}</span>
+              </span>
+            ) : (
+              <span
+                className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800/80 text-slate-400 border border-slate-700/50"
+              >
+                Closed
               </span>
             )}
 
@@ -568,18 +593,30 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsHovered(false);
-                    setShowTooltipManually(false);
-                  }}
-                  title="Close snapshot"
-                  className="p-1 rounded-md text-slate-500 hover:text-white hover:bg-white/10 transition-colors"
-                >
-                  ✕
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {!countdown.isExpired && (
+                    <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border ${
+                      isUrgent 
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse' 
+                        : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                    }`}>
+                      ⏳ {getDaysLeftLabel()}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsHovered(false);
+                      setShowTooltipManually(false);
+                    }}
+                    title="Close snapshot"
+                    className="p-1 rounded-md text-slate-500 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
 
               {/* Tab 1: Top 3 Requirements */}
