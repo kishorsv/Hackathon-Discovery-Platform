@@ -10,6 +10,12 @@ export interface PrizeItem {
   perks?: string;
 }
 
+export interface TrackItem {
+  name: string;
+  description: string;
+  problemStatement?: string;
+}
+
 export interface ScheduleItem {
   time: string;
   title: string;
@@ -29,14 +35,21 @@ export interface AISummary {
 export interface Hackathon {
   id: string;
   title: string;
-  slug?: string;
+  slug: string;
   tagline?: string;
   description: string;
   organizer: string;
+  organizerName?: string;
   organizerType: OrganizerType;
+  organizerId?: string;
   logo: string;
+  organizerLogo?: string;
+  posterUrl?: string;
+  bannerUrl?: string;
   bannerGradient?: string;
   location: string;
+  venue?: string;
+  address?: string;
   city: string;
   state?: string;
   country?: string;
@@ -53,15 +66,20 @@ export interface Hackathon {
   teamMin: number;
   teamMax: number;
   eligibility: EligibilityType | string;
+  registrationFee?: number;
   technologies: string[];
   categories: string[];
+  tracks?: TrackItem[];
   registrationUrl: string;
   officialUrl?: string;
+  officialWebsite?: string;
+  organizerWebsite?: string;
   discordUrl?: string;
   source: string;
   sourceUrl?: string;
   verified: VerificationStatus;
   verificationDate: string;
+  lastVerifiedAt?: string;
   verificationNotes?: string;
   status?: EventStatus;
   featured?: boolean;
@@ -70,6 +88,9 @@ export interface Hackathon {
   schedule: ScheduleItem[];
   aiSummary?: AISummary;
   distanceKm?: number;
+  clickCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface TeamMember {

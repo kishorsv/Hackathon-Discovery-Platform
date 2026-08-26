@@ -25,12 +25,15 @@ import {
   MapPin,
   Activity,
   Cpu,
-  Server
+  Server,
+  Bug
 } from 'lucide-react';
 import { Hackathon, IngestionSource, VerificationStatus } from '../types';
 import { formatCurrency, formatDate, triggerConfetti } from '../utils/formatters';
 import { adminApi } from '../services/api';
 import { ApiHealthDashboard } from './ApiHealthDashboard';
+import { HackathonImage } from './HackathonImage';
+import { HackathonDebugModal } from './HackathonDebugModal';
 
 interface AdminHubProps {
   hackathons: Hackathon[];
@@ -91,6 +94,10 @@ export const AdminHub: React.FC<AdminHubProps> = ({
   const [registrationUrl, setRegistrationUrl] = useState('https://devfolio.co');
   const [description, setDescription] = useState('');
   const [verifiedStatus, setVerifiedStatus] = useState<VerificationStatus>('Verified');
+
+  // Hackathon Debug Modal state
+  const [debugHackathonId, setDebugHackathonId] = useState<string | null>(null);
+  const [isDebugModalOpen, setIsDebugModalOpen] = useState(false);
 
   useEffect(() => {
     if (activeTab === 'analytics') {
@@ -390,7 +397,11 @@ export const AdminHub: React.FC<AdminHubProps> = ({
             {filteredHackathons.map((h) => (
               <div key={h.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-white/5 transition-colors">
                 <div className="flex items-start gap-3.5">
-                  <img src={h.logo} alt={h.title} className="w-10 h-10 rounded-xl object-cover border border-white/10 shrink-0 bg-slate-800" />
+                  <HackathonImage 
+                    src={h.posterUrl || h.logo} 
+                    alt={h.title} 
+                    className="w-10 h-10 rounded-xl object-cover border border-white/10 shrink-0 bg-slate-800" 
+                  />
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="font-bold text-white text-sm">{h.title}</h4>
@@ -405,7 +416,19 @@ export const AdminHub: React.FC<AdminHubProps> = ({
                 </div>
 
                 {/* Status Switcher & Actions */}
-                <div className="flex items-center gap-3 self-end md:self-center">
+                <div className="flex items-center gap-2.5 self-end md:self-center">
+                  <button
+                    onClick={() => {
+                      setDebugHackathonId(h.id);
+                      setIsDebugModalOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Open Database & Schema Inspector"
+                  >
+                    <Bug className="w-3.5 h-3.5" />
+                    <span>Inspect</span>
+                  </button>
+
                   <select
                     value={h.verified}
                     onChange={(e) =>
@@ -821,6 +844,15 @@ export const AdminHub: React.FC<AdminHubProps> = ({
         </div>
       )}
 
+      {/* Hackathon Database & Schema Inspector Modal */}
+      <HackathonDebugModal
+        hackathonId={debugHackathonId}
+        isOpen={isDebugModalOpen}
+        onClose={() => {
+          setIsDebugModalOpen(false);
+          setDebugHackathonId(null);
+        }}
+      />
     </div>
   );
 };

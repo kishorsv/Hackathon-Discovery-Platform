@@ -27,6 +27,7 @@ import {
   Coins
 } from 'lucide-react';
 import { Hackathon } from '../types';
+import { HackathonImage } from './HackathonImage';
 import { 
   formatCurrency, 
   formatDate, 
@@ -257,11 +258,10 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
 
         {/* Title & Organizer Info */}
         <div className="flex items-start gap-3.5 mb-3">
-          <img
-            src={hackathon.logo}
+          <HackathonImage
+            src={hackathon.posterUrl || hackathon.logo}
             alt={hackathon.title}
             className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0 group-hover:scale-105 transition-transform duration-300 shadow-md bg-slate-800"
-            referrerPolicy="no-referrer"
           />
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition-colors line-clamp-1 leading-snug">

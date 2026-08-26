@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="cyan-glow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.8"/>
+    </linearGradient>
+    <linearGradient id="badge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255, 255, 255, 0.04)" stroke-width="1"/>
+    </pattern>
+  </defs>
+  
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  
+  <!-- Ambient circles -->
+  <circle cx="200" cy="150" r="180" fill="#06b6d4" opacity="0.08" filter="blur(60px)"/>
+  <circle cx="1000" cy="450" r="220" fill="#6366f1" opacity="0.1" filter="blur(80px)"/>
+  
+  <!-- Decorative Tech Graphic -->
+  <g transform="translate(600, 240)">
+    <!-- Hexagon Frame -->
+    <polygon points="0,-70 60,-35 60,35 0,70 -60,35 -60,-35" fill="rgba(15, 23, 42, 0.8)" stroke="url(#badge-grad)" stroke-width="3"/>
+    
+    <!-- Code / Terminal Icon -->
+    <path d="M-24,-12 L-40,0 L-24,12" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24,-12 L40,0 L24,12" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="-8" y1="16" x2="8" y2="-16" stroke="#818cf8" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  
+  <!-- Title & Subtext -->
+  <text x="600" y="375" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="34" font-weight="800" fill="#ffffff" letter-spacing="1">
+    HACKSPHERE
+  </text>
+  <text x="600" y="415" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="600" fill="#94a3b8" letter-spacing="2">
+    VERIFIED HACKATHON EVENT
+  </text>
+
+  <!-- Tagline badge -->
+  <g transform="translate(600, 470)">
+    <rect x="-140" y="-18" width="280" height="36" rx="18" fill="rgba(6, 182, 212, 0.12)" stroke="rgba(6, 182, 212, 0.3)" stroke-width="1"/>
+    <text x="0" y="5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" fill="#38bdf8">
+      Official Innovation Challenge
+    </text>
+  </g>
+</svg>

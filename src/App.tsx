@@ -93,29 +93,58 @@ export default function App() {
   // URL route sync on load and popstate
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const path = window.location.pathname;
-      if (path === '/admin/api-health' || path === '/api-health') {
-        setActiveTab('api-health');
-      } else if (path.startsWith('/admin')) {
-        setActiveTab('admin');
-      } else if (path === '/teams') {
-        setActiveTab('teams');
-      } else if (path === '/dashboard') {
-        setActiveTab('dashboard');
-      }
+      const syncRouteFromUrl = () => {
+        const path = window.location.pathname;
+        if (path === '/admin/api-health' || path === '/api-health') {
+          setActiveTab('api-health');
+        } else if (path.startsWith('/admin')) {
+          setActiveTab('admin');
+        } else if (path === '/teams') {
+          setActiveTab('teams');
+        } else if (path === '/dashboard') {
+          setActiveTab('dashboard');
+        } else if (path.startsWith('/hackathon/') || path.startsWith('/hackathons/')) {
+          const parts = path.split('/').filter(Boolean);
+          const slugOrId = parts[1];
+          if (slugOrId) {
+            hackathonApi.getById(slugOrId)
+              .then((data) => {
+                if (data) setSelectedEventForDetail(data);
+              })
+              .catch((err) => console.warn('Could not resolve hackathon from route:', err));
+          }
+        }
+      };
+
+      syncRouteFromUrl();
 
       const handlePopState = () => {
         const p = window.location.pathname;
         if (p === '/admin/api-health' || p === '/api-health') {
           setActiveTab('api-health');
+          setSelectedEventForDetail(null);
         } else if (p.startsWith('/admin')) {
           setActiveTab('admin');
+          setSelectedEventForDetail(null);
         } else if (p === '/teams') {
           setActiveTab('teams');
+          setSelectedEventForDetail(null);
         } else if (p === '/dashboard') {
           setActiveTab('dashboard');
+          setSelectedEventForDetail(null);
+        } else if (p.startsWith('/hackathon/') || p.startsWith('/hackathons/')) {
+          const parts = p.split('/').filter(Boolean);
+          const slugOrId = parts[1];
+          if (slugOrId) {
+            hackathonApi.getById(slugOrId)
+              .then((data) => {
+                if (data) setSelectedEventForDetail(data);
+              })
+              .catch(console.warn);
+          }
         } else {
           setActiveTab('discover');
+          setSelectedEventForDetail(null);
         }
       };
 
@@ -123,6 +152,23 @@ export default function App() {
       return () => window.removeEventListener('popstate', handlePopState);
     }
   }, []);
+
+  const handleOpenEventDetail = (h: Hackathon) => {
+    setSelectedEventForDetail(h);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/hackathon/${h.slug || h.id}`);
+    }
+  };
+
+  const handleCloseEventDetail = () => {
+    setSelectedEventForDetail(null);
+    if (typeof window !== 'undefined' && (window.location.pathname.startsWith('/hackathon/') || window.location.pathname.startsWith('/hackathons/'))) {
+      if (activeTab === 'admin') window.history.pushState({}, '', '/admin');
+      else if (activeTab === 'teams') window.history.pushState({}, '', '/teams');
+      else if (activeTab === 'dashboard') window.history.pushState({}, '', '/dashboard');
+      else window.history.pushState({}, '', '/');
+    }
+  };
 
   const handleTabChange = (tab: 'discover' | 'teams' | 'dashboard' | 'admin' | 'api-health') => {
     setActiveTab(tab);
@@ -590,7 +636,7 @@ export default function App() {
                       index={idx}
                       isSaved={savedIds.includes(hackathon.id)}
                       onToggleSave={handleToggleSave}
-                      onViewDetails={(h) => setSelectedEventForDetail(h)}
+                      onViewDetails={handleOpenEventDetail}
                       onFilterByTech={handleFilterByTech}
                     />
                   ))}
@@ -622,7 +668,7 @@ export default function App() {
             savedHackathons={savedHackathonList}
             allHackathons={hackathons}
             onToggleSave={handleToggleSave}
-            onViewEventDetails={(h) => setSelectedEventForDetail(h)}
+            onViewEventDetails={handleOpenEventDetail}
           />
         )}
 
@@ -655,7 +701,7 @@ export default function App() {
       <EventDetailModal
         hackathon={selectedEventForDetail}
         isOpen={Boolean(selectedEventForDetail)}
-        onClose={() => setSelectedEventForDetail(null)}
+        onClose={handleCloseEventDetail}
         isSaved={selectedEventForDetail ? savedIds.includes(selectedEventForDetail.id) : false}
         onToggleSave={handleToggleSave}
         onCreateTeamForEvent={(h) => {
@@ -669,7 +715,7 @@ export default function App() {
         isOpen={isAIMatcherOpen}
         onClose={() => setIsAIMatcherOpen(false)}
         userProfile={userProfile}
-        onViewEventDetails={(h) => setSelectedEventForDetail(h)}
+        onViewEventDetails={handleOpenEventDetail}
       />
 
       {/* 5. AUTH MODAL */}

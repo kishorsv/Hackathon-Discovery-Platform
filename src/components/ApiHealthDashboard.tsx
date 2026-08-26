@@ -53,50 +53,92 @@ export const ApiHealthDashboard: React.FC<ApiHealthDashboardProps> = ({
 }) => {
   const [report, setReport] = useState<ApiHealthReport | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isPulsing, setIsPulsing] = useState<boolean>(false);
   const [isTestingAll, setIsTestingAll] = useState<boolean>(false);
   const [testingServiceId, setTestingServiceId] = useState<ServiceId | null>(null);
   const [testResults, setTestResults] = useState<Record<string, ServiceTestResult>>({});
   const [activeFilterCategory, setActiveFilterCategory] = useState<string>('All');
-  const [autoRefreshInterval, setAutoRefreshInterval] = useState<number>(10); // 10s default
+  
+  // Live Pulse configuration: 30-second default auto-refresh
+  const [isLivePulseActive, setIsLivePulseActive] = useState<boolean>(true);
+  const [pulseIntervalSeconds, setPulseIntervalSeconds] = useState<number>(30); // 30s default
+  const [secondsUntilNextPulse, setSecondsUntilNextPulse] = useState<number>(30);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
+  const [secondsSinceLastUpdate, setSecondsSinceLastUpdate] = useState<number>(0);
+  const [justPulsed, setJustPulsed] = useState<boolean>(false);
+
   const [logFilter, setLogFilter] = useState<'all' | 'success' | 'info' | 'warn' | 'error'>('all');
   const [copiedLog, setCopiedLog] = useState<boolean>(false);
   const [selectedServiceForInspect, setSelectedServiceForInspect] = useState<HealthCheckItem | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
 
-  const autoRefreshTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Fetch health report from API
+  const fetchHealthReport = useCallback(async (isInitial: boolean = false) => {
+    if (isInitial) {
+      setIsLoading(true);
+    } else {
+      setIsPulsing(true);
+    }
 
-  // Fetch health report
-  const fetchHealthReport = useCallback(async (showLoadingSpinner: boolean = true) => {
-    if (showLoadingSpinner) setIsLoading(true);
     try {
       const data = await apiHealthApi.getReport();
       if (data) {
         setReport(data);
-        setLastRefreshedAt(new Date());
+        const now = new Date();
+        setLastRefreshedAt(now);
+        setSecondsSinceLastUpdate(0);
+        setSecondsUntilNextPulse(pulseIntervalSeconds);
+        setJustPulsed(true);
+        setTimeout(() => setJustPulsed(false), 2000);
       }
     } catch (err) {
       console.error('Failed to fetch API Health Report:', err);
     } finally {
-      if (showLoadingSpinner) setIsLoading(false);
+      if (isInitial) setIsLoading(false);
+      setIsPulsing(false);
     }
-  }, []);
+  }, [pulseIntervalSeconds]);
 
-  // Setup auto refresh
+  // Initial load
   useEffect(() => {
     fetchHealthReport(true);
+  }, []);
 
-    if (autoRefreshInterval > 0) {
-      autoRefreshTimerRef.current = setInterval(() => {
-        fetchHealthReport(false);
-      }, autoRefreshInterval * 1000);
+  // Live Pulse 1-second interval ticker for smooth countdown and relative time
+  useEffect(() => {
+    const ticker = setInterval(() => {
+      // Update relative time since last refresh
+      setSecondsSinceLastUpdate((prev) => prev + 1);
+
+      if (!isLivePulseActive || pulseIntervalSeconds <= 0) return;
+
+      setSecondsUntilNextPulse((prev) => {
+        if (prev <= 1) {
+          fetchHealthReport(false);
+          return pulseIntervalSeconds;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(ticker);
+  }, [isLivePulseActive, pulseIntervalSeconds, fetchHealthReport]);
+
+  // When pulseIntervalSeconds changes, reset countdown
+  const handleIntervalChange = (newInterval: number) => {
+    setPulseIntervalSeconds(newInterval);
+    setSecondsUntilNextPulse(newInterval);
+    if (newInterval > 0) {
+      setIsLivePulseActive(true);
+    } else {
+      setIsLivePulseActive(false);
     }
+  };
 
-    return () => {
-      if (autoRefreshTimerRef.current) {
-        clearInterval(autoRefreshTimerRef.current);
-      }
-    };
-  }, [autoRefreshInterval, fetchHealthReport]);
+  // Manual Trigger Pulse
+  const handleManualPulse = () => {
+    fetchHealthReport(false);
+    setSecondsUntilNextPulse(pulseIntervalSeconds);
+  };
 
   // Ping an individual service
   const handlePingService = async (serviceId: ServiceId) => {
@@ -261,31 +303,51 @@ export const ApiHealthDashboard: React.FC<ApiHealthDashboardProps> = ({
 
         {/* Global Toolbar Actions */}
         <div className="flex items-center flex-wrap gap-2.5">
-          {/* Auto Refresh Dropdown */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-white/10 text-xs">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <span className="text-slate-400 text-[11px]">Auto:</span>
-            <select
-              value={autoRefreshInterval}
-              onChange={(e) => setAutoRefreshInterval(Number(e.target.value))}
-              className="bg-transparent text-white font-mono text-[11px] focus:outline-none cursor-pointer"
-            >
-              <option value={0} className="bg-slate-900 text-white">Manual</option>
-              <option value={5} className="bg-slate-900 text-white">5 sec</option>
-              <option value={10} className="bg-slate-900 text-white">10 sec</option>
-              <option value={30} className="bg-slate-900 text-white">30 sec</option>
-            </select>
+          {/* Live Pulse 30s Controller Pill */}
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-slate-900/90 border border-emerald-500/30 text-xs shadow-md shadow-emerald-500/5">
+            <div className="relative flex items-center justify-center">
+              <span className={`w-2.5 h-2.5 rounded-full ${isLivePulseActive ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+              {isLivePulseActive && (
+                <span className="absolute w-4 h-4 rounded-full bg-emerald-400/40 animate-ping" />
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 font-mono text-[11px]">
+              <span className="text-emerald-300 font-bold uppercase tracking-wider">Live Pulse:</span>
+              <select
+                value={pulseIntervalSeconds}
+                onChange={(e) => handleIntervalChange(Number(e.target.value))}
+                className="bg-transparent text-white font-mono font-semibold text-[11px] focus:outline-none cursor-pointer"
+                title="Select Live Pulse Refresh Rate"
+              >
+                <option value={30} className="bg-slate-900 text-emerald-300">30s (Default)</option>
+                <option value={15} className="bg-slate-900 text-white">15s (Fast)</option>
+                <option value={60} className="bg-slate-900 text-white">60s (Slow)</option>
+                <option value={0} className="bg-slate-900 text-slate-400">Paused</option>
+              </select>
+            </div>
+
+            {isLivePulseActive && pulseIntervalSeconds > 0 && (
+              <div className="flex items-center gap-1.5 pl-2 border-l border-white/10 text-[11px] font-mono text-cyan-300">
+                <Clock className="w-3 h-3 text-cyan-400" />
+                <span>{secondsUntilNextPulse}s</span>
+              </div>
+            )}
           </div>
 
-          {/* Refresh Button */}
+          {/* Manual Pulse Trigger Button */}
           <button
-            onClick={() => fetchHealthReport(true)}
-            disabled={isLoading}
-            className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-            title="Refresh Health Metrics"
+            onClick={handleManualPulse}
+            disabled={isLoading || isPulsing}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
+              justPulsed 
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-lg shadow-emerald-500/20' 
+                : 'bg-white/5 hover:bg-white/10 text-slate-200 border-white/10'
+            } disabled:opacity-50`}
+            title="Trigger an immediate Live Pulse refresh"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-cyan-400' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isPulsing || isLoading ? 'animate-spin text-cyan-400' : 'text-emerald-400'}`} />
+            <span>{isPulsing ? 'Pulsing...' : justPulsed ? 'Pulsed!' : 'Pulse Now'}</span>
           </button>
 
           {/* Export JSON Button */}
@@ -311,9 +373,65 @@ export const ApiHealthDashboard: React.FC<ApiHealthDashboardProps> = ({
         </div>
       </div>
 
+      {/* LIVE PULSE STATUS STRIP */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-5 py-3 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-indigo-500/20 text-xs shadow-inner">
+        <div className="flex items-center flex-wrap gap-3">
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isLivePulseActive ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+              <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isLivePulseActive ? 'bg-emerald-500' : 'bg-slate-500'}`} />
+            </span>
+            <span className="font-bold text-white tracking-wide">
+              {isLivePulseActive ? 'Live Pulse Active' : 'Live Pulse Paused'}
+            </span>
+          </div>
+
+          <span className="text-slate-500 hidden sm:inline">•</span>
+
+          <div className="flex items-center gap-1.5 text-slate-300 font-mono text-[11px]">
+            <span className="text-slate-400">Cadence:</span>
+            <span className="text-emerald-300 font-bold">
+              {isLivePulseActive && pulseIntervalSeconds > 0 ? `Every ${pulseIntervalSeconds} seconds` : 'Manual only'}
+            </span>
+          </div>
+
+          <span className="text-slate-500 hidden sm:inline">•</span>
+
+          {/* Last Updated Timestamp */}
+          <div className="flex items-center gap-2 text-slate-300 font-mono text-[11px]">
+            <span className="text-slate-400">Last Updated:</span>
+            <span className={`font-bold transition-colors duration-300 ${justPulsed ? 'text-emerald-300' : 'text-slate-200'}`}>
+              {lastRefreshedAt.toLocaleTimeString()}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-cyan-300 text-[10px]">
+              {secondsSinceLastUpdate === 0 ? 'just now' : `${secondsSinceLastUpdate}s ago`}
+            </span>
+          </div>
+        </div>
+
+        {/* Mini Pulse Countdown Progress Bar */}
+        {isLivePulseActive && pulseIntervalSeconds > 0 && (
+          <div className="w-full sm:w-48 flex items-center gap-2.5">
+            <div className="flex-1 bg-slate-800 rounded-full h-1.5 overflow-hidden">
+              <div 
+                className="bg-gradient-to-r from-emerald-500 to-cyan-400 h-1.5 rounded-full transition-all duration-1000 ease-linear"
+                style={{ 
+                  width: `${Math.max(0, Math.min(100, ((pulseIntervalSeconds - secondsUntilNextPulse) / pulseIntervalSeconds) * 100))}%` 
+                }}
+              />
+            </div>
+            <span className="text-[10px] font-mono text-slate-400 shrink-0">
+              {secondsUntilNextPulse}s
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* 2. OVERALL SYSTEM STATUS BANNER */}
       {report && (
-        <div className="p-6 rounded-3xl bg-slate-900/90 border border-emerald-500/20 shadow-2xl relative overflow-hidden backdrop-blur-xl">
+        <div className={`p-6 rounded-3xl bg-slate-900/90 border shadow-2xl relative overflow-hidden backdrop-blur-xl transition-all duration-500 ${
+          justPulsed ? 'border-emerald-500/50 shadow-emerald-500/10 ring-1 ring-emerald-500/30' : 'border-emerald-500/20'
+        }`}>
           <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
 
           <div className="relative z-10 grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -336,9 +454,12 @@ export const ApiHealthDashboard: React.FC<ApiHealthDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="mt-4 text-[11px] text-slate-400 font-mono flex items-center gap-2">
-                <span>Last Verified:</span>
-                <span className="text-slate-200">{lastRefreshedAt.toLocaleTimeString()}</span>
+              <div className="mt-4 text-[11px] font-mono flex items-center justify-between bg-slate-950/50 px-3 py-2 rounded-xl border border-white/5">
+                <span className="text-slate-400">Last Updated:</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-white font-bold">{lastRefreshedAt.toLocaleTimeString()}</span>
+                  <span className="text-emerald-400 text-[10px]">({secondsSinceLastUpdate === 0 ? 'just now' : `${secondsSinceLastUpdate}s ago`})</span>
+                </div>
               </div>
             </div>
 

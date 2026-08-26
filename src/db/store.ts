@@ -38,13 +38,17 @@ export interface HackathonRecord {
   tagline?: string;
   description: string;
   posterUrl?: string;
+  bannerUrl?: string;
   logo: string;
+  organizerLogo?: string;
   bannerGradient?: string;
   organizer: string;
+  organizerName?: string;
   organizerType: 'Government' | 'Company' | 'College' | 'University' | 'Startup' | 'Community';
   organizerId?: string;
   location: string;
   venue?: string;
+  address?: string;
   city: string;
   state?: string;
   country: string;
@@ -64,14 +68,17 @@ export interface HackathonRecord {
   registrationFee: number;
   technologies: string[];
   categories: string[];
+  tracks?: Array<{ name: string; description: string; problemStatement?: string }>;
   officialWebsite?: string;
   officialUrl?: string;
+  organizerWebsite?: string;
   registrationUrl: string;
   discordUrl?: string;
   source: string;
   sourceUrl?: string;
   verified: 'Verified' | 'Pending' | 'Unverified';
   verificationDate: string;
+  lastVerifiedAt?: string;
   verificationNotes?: string;
   status: EventStatus;
   isDemo: boolean;
@@ -459,13 +466,17 @@ class DatabaseStore {
         slug: h.slug || h.id,
         tagline: h.tagline,
         description: h.description,
-        posterUrl: h.logo,
+        posterUrl: h.posterUrl || h.bannerUrl || h.logo,
+        bannerUrl: h.bannerUrl || h.posterUrl || h.logo,
         logo: h.logo,
+        organizerLogo: h.organizerLogo || h.logo,
         bannerGradient: h.bannerGradient,
         organizer: h.organizer,
+        organizerName: h.organizerName || h.organizer,
         organizerType: h.organizerType,
         location: h.location,
-        venue: h.location,
+        venue: h.venue || h.location,
+        address: h.address || h.location,
         city: h.city,
         state: h.state,
         country: h.country || 'India',
@@ -482,17 +493,20 @@ class DatabaseStore {
         teamMin: h.teamMin,
         teamMax: h.teamMax,
         eligibility: h.eligibility,
-        registrationFee: 0,
+        registrationFee: h.registrationFee ?? 0,
         technologies: h.technologies,
         categories: h.categories,
-        officialWebsite: h.officialUrl || h.registrationUrl,
-        officialUrl: h.officialUrl || h.registrationUrl,
+        tracks: h.tracks || [],
+        officialWebsite: h.officialWebsite || h.officialUrl || h.registrationUrl,
+        officialUrl: h.officialUrl || h.officialWebsite || h.registrationUrl,
+        organizerWebsite: h.organizerWebsite || h.officialUrl,
         registrationUrl: h.registrationUrl,
         discordUrl: h.discordUrl,
         source: h.source,
         sourceUrl: h.sourceUrl,
         verified: h.verified,
         verificationDate: h.verificationDate,
+        lastVerifiedAt: h.lastVerifiedAt || h.verificationDate,
         verificationNotes: h.verificationNotes,
         status: h.status || 'upcoming',
         isDemo: false,
