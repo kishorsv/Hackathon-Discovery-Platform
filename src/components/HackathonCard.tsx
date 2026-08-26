@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   ShieldCheck, 
   MapPin, 
@@ -16,7 +16,15 @@ import {
   Share2,
   Check,
   Flame,
-  AlertTriangle
+  AlertTriangle,
+  GraduationCap,
+  Award,
+  Code2,
+  CheckCircle2,
+  Zap,
+  Info,
+  Gift,
+  Coins
 } from 'lucide-react';
 import { Hackathon } from '../types';
 import { 
@@ -50,6 +58,9 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
     getRegistrationProgress(hackathon.registrationDeadline, hackathon.registrationStart)
   );
   const [copied, setCopied] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [tooltipTab, setTooltipTab] = useState<'requirements' | 'prizes'>('requirements');
+  const [showTooltipManually, setShowTooltipManually] = useState(false);
 
   useEffect(() => {
     // Initial sync
@@ -108,6 +119,8 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
         delay: index !== undefined ? Math.min((index % 6) * 0.08, 0.35) : 0,
         ease: [0.21, 0.47, 0.32, 0.98],
       }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
       onClick={() => onViewDetails(hackathon)}
       className={`group relative flex flex-col justify-between rounded-2xl bg-slate-900/80 border ${
         isUrgent
@@ -127,7 +140,7 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
       />
 
       <div>
-        {/* Top Meta Row: Organizer, Urgent Pill, Verified Badge, Save & Share */}
+        {/* Top Meta Row: Organizer, Urgent Pill, Verified Badge, Quick Peek Trigger, Save & Share */}
         <div className="flex items-start justify-between gap-3 mb-3.5">
           <div className="flex items-center gap-2 flex-wrap">
             <span
@@ -138,6 +151,25 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
               <Building2 className="w-3 h-3" />
               {hackathon.organizerType}
             </span>
+
+            {/* Quick Snapshot Peek pill */}
+            <button
+              type="button"
+              id={`quick-peek-trigger-${hackathon.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowTooltipManually((prev) => !prev);
+              }}
+              title="Click or hover to reveal quick snapshot: requirements & prize breakdown"
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 transition-all ${
+                isHovered || showTooltipManually
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 shadow-sm shadow-cyan-500/30'
+                  : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-white/10 hover:text-cyan-300 hover:border-cyan-500/30'
+              }`}
+            >
+              <Zap className="w-3 h-3 text-cyan-400 fill-cyan-400/30" />
+              <span>Snapshot</span>
+            </button>
 
             {/* Distinct Urgency Badge if under 48 hours */}
             {isUrgent && (
@@ -478,6 +510,259 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
           </button>
         )}
       </div>
+
+      {/* Interactive Hover Mini-Tooltip (Top 3 Requirements & Primary Prize Breakdown) */}
+      <AnimatePresence>
+        {(isHovered || showTooltipManually) && (
+          <motion.div
+            id={`hackathon-tooltip-${hackathon.id}`}
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-x-2.5 bottom-2.5 top-[56px] z-30 flex flex-col justify-between rounded-xl bg-slate-950/95 border border-cyan-500/40 p-3.5 backdrop-blur-2xl shadow-2xl shadow-cyan-950/80 text-xs overflow-hidden"
+          >
+            {/* Tooltip Header: Tab Switcher & Close Button */}
+            <div>
+              <div className="flex items-center justify-between gap-1 pb-2.5 mb-2.5 border-b border-white/10">
+                {/* Tab buttons */}
+                <div className="flex items-center gap-1 bg-slate-900/90 p-0.5 rounded-lg border border-white/5">
+                  <button
+                    type="button"
+                    id={`tooltip-tab-reqs-${hackathon.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTooltipTab('requirements');
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                      tooltipTab === 'requirements'
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm shadow-cyan-500/20'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3 text-cyan-400" />
+                    <span>Top 3 Requirements</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id={`tooltip-tab-prizes-${hackathon.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTooltipTab('prizes');
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                      tooltipTab === 'prizes'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm shadow-amber-500/20'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Trophy className="w-3 h-3 text-amber-400" />
+                    <span>Prize Breakdown</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsHovered(false);
+                    setShowTooltipManually(false);
+                  }}
+                  title="Close snapshot"
+                  className="p-1 rounded-md text-slate-500 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Tab 1: Top 3 Requirements */}
+              {tooltipTab === 'requirements' && (
+                <motion.div
+                  key="reqs"
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.15 }}
+                  className="space-y-2"
+                >
+                  {/* Req 1: Eligibility */}
+                  <div className="flex items-start gap-2.5 p-2 rounded-lg bg-slate-900/80 border border-white/5">
+                    <div className="p-1.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-blue-400 shrink-0">
+                      <GraduationCap className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300">1. Eligibility</span>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-300 font-medium">Who Can Join</span>
+                      </div>
+                      <p className="text-[11px] text-slate-200 font-medium leading-snug mt-0.5 line-clamp-1">
+                        {hackathon.eligibility || 'Open to all students, developers and professionals.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Req 2: Team Size */}
+                  <div className="flex items-start gap-2.5 p-2 rounded-lg bg-slate-900/80 border border-white/5">
+                    <div className="p-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0">
+                      <Users className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">2. Team Size</span>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-300 font-medium">
+                          {hackathon.teamMin === 1 ? 'Solo / Team' : 'Team Required'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-200 font-medium leading-snug mt-0.5 line-clamp-1">
+                        {hackathon.teamMin === hackathon.teamMax
+                          ? `Strictly ${hackathon.teamMin} members per team.`
+                          : `${hackathon.teamMin} to ${hackathon.teamMax} members per team allowed.`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Req 3: Technologies / Submission Key Rule */}
+                  <div className="flex items-start gap-2.5 p-2 rounded-lg bg-slate-900/80 border border-white/5">
+                    <div className="p-1.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-purple-400 shrink-0">
+                      <Code2 className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">3. Primary Stack & Guideline</span>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/10 text-purple-300 font-medium">Stack</span>
+                      </div>
+                      <p className="text-[11px] text-slate-200 font-medium leading-snug mt-0.5 line-clamp-2">
+                        {hackathon.technologies && hackathon.technologies.length > 0
+                          ? hackathon.technologies.slice(0, 3).join(', ')
+                          : 'Open Tech Stack'}
+                        {' • '}
+                        <span className="text-slate-400">
+                          {hackathon.rules && hackathon.rules.length > 0 ? hackathon.rules[0] : 'Freshly built projects only.'}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Tab 2: Primary Prize Breakdown */}
+              {tooltipTab === 'prizes' && (
+                <motion.div
+                  key="prizes"
+                  initial={{ opacity: 0, x: 6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.15 }}
+                  className="space-y-1.5"
+                >
+                  {/* Total Prize Pool Header */}
+                  <div className="p-2 rounded-lg bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border border-amber-500/30 flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Trophy className="w-4 h-4 text-amber-400" />
+                      <span className="text-[10px] font-bold uppercase text-amber-300 tracking-wider">Total Prize Pool</span>
+                    </div>
+                    <span className="text-sm font-extrabold text-amber-300 font-mono">
+                      {formatCurrency(hackathon.prizePool, hackathon.currency)}
+                    </span>
+                  </div>
+
+                  {/* Position Allocations */}
+                  <div className="space-y-1.5">
+                    {hackathon.prizeBreakdown && hackathon.prizeBreakdown.length > 0 ? (
+                      hackathon.prizeBreakdown.slice(0, 3).map((prize, pIdx) => (
+                        <div
+                          key={pIdx}
+                          className="p-1.5 px-2.5 rounded-lg bg-slate-900/80 border border-white/5 flex items-center justify-between text-[11px]"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="text-xs shrink-0">
+                              {pIdx === 0 ? '🥇' : pIdx === 1 ? '🥈' : '🥉'}
+                            </span>
+                            <span className="text-slate-300 font-medium truncate">
+                              {prize.position}
+                              {prize.perks && <span className="text-[10px] text-slate-400 ml-1 font-normal">({prize.perks})</span>}
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-amber-200 shrink-0 ml-2">
+                            {prize.amount}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <>
+                        <div className="p-1.5 px-2.5 rounded-lg bg-slate-900/80 border border-white/5 flex items-center justify-between text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <span>🥇</span>
+                            <span className="text-slate-300 font-medium">1st Place Winner</span>
+                          </div>
+                          <span className="font-mono font-bold text-amber-200">
+                            {formatCurrency(Math.round(hackathon.prizePool * 0.6), hackathon.currency)}
+                          </span>
+                        </div>
+                        <div className="p-1.5 px-2.5 rounded-lg bg-slate-900/80 border border-white/5 flex items-center justify-between text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <span>🥈</span>
+                            <span className="text-slate-300 font-medium">Runner Up</span>
+                          </div>
+                          <span className="font-mono font-bold text-amber-200">
+                            {formatCurrency(Math.round(hackathon.prizePool * 0.3), hackathon.currency)}
+                          </span>
+                        </div>
+                        <div className="p-1.5 px-2.5 rounded-lg bg-slate-900/80 border border-white/5 flex items-center justify-between text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <span>🥉</span>
+                            <span className="text-slate-300 font-medium">Category Tracks</span>
+                          </div>
+                          <span className="font-mono font-bold text-amber-200">
+                            {formatCurrency(Math.round(hackathon.prizePool * 0.1), hackathon.currency)}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </div>
+
+            {/* Tooltip Footer Actions: View Details or Quick Apply */}
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 mt-2">
+              <span className="text-[10px] text-slate-400 truncate">
+                Click card for full event details
+              </span>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewDetails(hackathon);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold text-[10px] flex items-center gap-1 transition-all"
+                >
+                  <span>Details</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+
+                {hackathon.registrationUrl && (
+                  <a
+                    href={hackathon.registrationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      hackathonApi.recordClick(hackathon.id);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold text-[10px] flex items-center gap-1 shadow-md shadow-blue-600/30 transition-all"
+                  >
+                    <span>Apply</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };
