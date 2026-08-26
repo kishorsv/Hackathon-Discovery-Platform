@@ -113,6 +113,11 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
       id={`hackathon-card-${hackathon.id}`}
       initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
+      whileHover={{ 
+        y: -6, 
+        scale: 1.02,
+        transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+      }}
       viewport={{ once: true }}
       transition={{
         duration: 0.45,
@@ -124,9 +129,9 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
       onClick={() => onViewDetails(hackathon)}
       className={`group relative flex flex-col justify-between rounded-2xl bg-slate-900/80 border ${
         isUrgent
-          ? 'border-amber-500/40 hover:border-amber-400 shadow-lg shadow-amber-950/20'
-          : 'border-white/10 hover:border-indigo-500/50 shadow-lg hover:shadow-indigo-500/15'
-      } p-5 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1.5 cursor-pointer overflow-hidden`}
+          ? 'border-amber-500/40 hover:border-amber-400 shadow-lg shadow-amber-950/20 hover:shadow-2xl hover:shadow-amber-500/20'
+          : 'border-white/10 hover:border-indigo-500/50 shadow-lg hover:shadow-2xl hover:shadow-indigo-500/20'
+      } p-5 backdrop-blur-xl transition-all duration-300 ease-out cursor-pointer overflow-hidden transform-gpu will-change-transform`}
     >
       {/* Top gradient accent glow */}
       <div
