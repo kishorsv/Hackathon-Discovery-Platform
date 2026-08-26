@@ -3,7 +3,17 @@
  * Directly interfaces with the full-stack REST backend.
  */
 
-import { Hackathon, TeamListing, UserProfile, SearchFilters, MatchResult, AISummary } from '../types';
+import { 
+  Hackathon, 
+  TeamListing, 
+  UserProfile, 
+  SearchFilters, 
+  MatchResult, 
+  AISummary,
+  ApiHealthReport,
+  ServiceTestResult,
+  ServiceId
+} from '../types';
 
 const TOKEN_STORAGE_KEY = 'hacksphere_auth_token';
 
@@ -634,5 +644,36 @@ export const systemApi = {
     }>('/api/admin/system');
     return res.data;
   },
+
+  async getApiHealth(): Promise<ApiHealthReport> {
+    const res = await request<{ success: boolean; data: ApiHealthReport }>('/api/admin/api-health');
+    return res.data;
+  },
+
+  async pingService(serviceId: ServiceId | string): Promise<ServiceTestResult> {
+    const res = await request<{ success: boolean; data: ServiceTestResult }>(`/api/admin/api-health/ping/${serviceId}`, {
+      method: 'POST',
+    });
+    return res.data;
+  },
+
+  async testAllServices(): Promise<{ totalLatencyMs: number; results: ServiceTestResult[]; report: ApiHealthReport }> {
+    const res = await request<{
+      success: boolean;
+      totalLatencyMs: number;
+      timestamp: string;
+      results: ServiceTestResult[];
+      report: ApiHealthReport;
+    }>('/api/admin/api-health/test-all', {
+      method: 'POST',
+    });
+    return res;
+  },
+};
+
+export const apiHealthApi = {
+  getReport: systemApi.getApiHealth,
+  pingService: systemApi.pingService,
+  testAll: systemApi.testAllServices,
 };
 

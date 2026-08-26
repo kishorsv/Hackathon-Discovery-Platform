@@ -8,6 +8,7 @@ import { AIMatcherModal } from './components/AIMatcherModal';
 import { TeamFinderSection } from './components/TeamFinderSection';
 import { UserDashboard } from './components/UserDashboard';
 import { AdminHub } from './components/AdminHub';
+import { ApiHealthDashboard } from './components/ApiHealthDashboard';
 import { AuthModal } from './components/AuthModal';
 import { Footer } from './components/Footer';
 import { 
@@ -62,7 +63,7 @@ const DEFAULT_USER_PROFILE: UserProfile = {
 
 export default function App() {
   // Navigation & View States
-  const [activeTab, setActiveTab] = useState<'discover' | 'teams' | 'dashboard' | 'admin'>('discover');
+  const [activeTab, setActiveTab] = useState<'discover' | 'teams' | 'dashboard' | 'admin' | 'api-health'>('discover');
   
   // Auth State
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -88,6 +89,57 @@ export default function App() {
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<Hackathon | null>(null);
   const [isAIMatcherOpen, setIsAIMatcherOpen] = useState(false);
   const [preselectedHackathonForTeam, setPreselectedHackathonForTeam] = useState<Hackathon | null>(null);
+
+  // URL route sync on load and popstate
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      if (path === '/admin/api-health' || path === '/api-health') {
+        setActiveTab('api-health');
+      } else if (path.startsWith('/admin')) {
+        setActiveTab('admin');
+      } else if (path === '/teams') {
+        setActiveTab('teams');
+      } else if (path === '/dashboard') {
+        setActiveTab('dashboard');
+      }
+
+      const handlePopState = () => {
+        const p = window.location.pathname;
+        if (p === '/admin/api-health' || p === '/api-health') {
+          setActiveTab('api-health');
+        } else if (p.startsWith('/admin')) {
+          setActiveTab('admin');
+        } else if (p === '/teams') {
+          setActiveTab('teams');
+        } else if (p === '/dashboard') {
+          setActiveTab('dashboard');
+        } else {
+          setActiveTab('discover');
+        }
+      };
+
+      window.addEventListener('popstate', handlePopState);
+      return () => window.removeEventListener('popstate', handlePopState);
+    }
+  }, []);
+
+  const handleTabChange = (tab: 'discover' | 'teams' | 'dashboard' | 'admin' | 'api-health') => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      if (tab === 'api-health') {
+        window.history.pushState({}, '', '/admin/api-health');
+      } else if (tab === 'admin') {
+        window.history.pushState({}, '', '/admin');
+      } else if (tab === 'teams') {
+        window.history.pushState({}, '', '/teams');
+      } else if (tab === 'dashboard') {
+        window.history.pushState({}, '', '/dashboard');
+      } else {
+        window.history.pushState({}, '', '/');
+      }
+    }
+  };
 
   // Sync selectedCity with filters.city
   useEffect(() => {
@@ -426,7 +478,7 @@ export default function App() {
       {/* 1. TOP NAVIGATION BAR */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={(t) => handleTabChange(t as any)}
         selectedCity={selectedCity}
         setSelectedCity={setSelectedCity}
         onOpenAIMatcher={() => setIsAIMatcherOpen(true)}
@@ -585,6 +637,15 @@ export default function App() {
             onSyncSources={handleSyncSources}
             isSyncing={isSyncingSources}
             currentUser={currentUser}
+            onOpenApiHealthPage={() => handleTabChange('api-health')}
+          />
+        )}
+
+        {/* VIEW E: API HEALTH & INFRASTRUCTURE MONITOR (/admin/api-health) */}
+        {activeTab === 'api-health' && (
+          <ApiHealthDashboard
+            onNavigateBack={() => handleTabChange('admin')}
+            currentUser={currentUser}
           />
         )}
 
@@ -599,7 +660,7 @@ export default function App() {
         onToggleSave={handleToggleSave}
         onCreateTeamForEvent={(h) => {
           setPreselectedHackathonForTeam(h);
-          setActiveTab('teams');
+          handleTabChange('teams');
         }}
       />
 
@@ -624,7 +685,7 @@ export default function App() {
       <Footer
         onSelectCity={setSelectedCity}
         onOpenAIMatcher={() => setIsAIMatcherOpen(true)}
-        onNavigateTab={setActiveTab}
+        onNavigateTab={(tab) => handleTabChange(tab as any)}
       />
 
     </div>

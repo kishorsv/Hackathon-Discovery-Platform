@@ -100,6 +100,12 @@ export const Footer: React.FC<FooterProps> = ({
                   Organizer Verification Hub
                 </button>
               </li>
+              <li>
+                <button onClick={() => onNavigateTab('api-health')} className="text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer flex items-center gap-1.5 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                  API & Infrastructure Health Monitor
+                </button>
+              </li>
             </ul>
           </div>
 

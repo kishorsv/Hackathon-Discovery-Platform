@@ -196,3 +196,69 @@ export interface TeamOnlineUser {
   role?: string;
   avatar?: string;
 }
+
+export type ServiceHealthStatus = 'ONLINE' | 'DEGRADED' | 'OFFLINE' | 'FALLBACK';
+
+export type ServiceId = 'database' | 'email' | 'push' | 'storage' | 'maps' | 'ai' | 'ingestion' | 'websocket';
+
+export interface HealthCheckItem {
+  id: ServiceId;
+  name: string;
+  category: 'Core' | 'Messaging' | 'Infrastructure' | 'Intelligence';
+  status: ServiceHealthStatus;
+  latencyMs: number;
+  uptimePercentage: number;
+  lastChecked: string;
+  endpointOrProvider: string;
+  details: string;
+  metrics: Record<string, any>;
+  healthScore: number;
+}
+
+export interface DiagnosticLog {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'warn' | 'error' | 'success';
+  service: string;
+  message: string;
+}
+
+export interface ApiHealthReport {
+  overallStatus: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
+  systemUptime: string;
+  uptimeSeconds: number;
+  timestamp: string;
+  environment: string;
+  nodeVersion: string;
+  activeIncidents: number;
+  avgLatencyMs: number;
+  memory: {
+    rssMB: number;
+    heapUsedMB: number;
+    heapTotalMB: number;
+    heapPercent?: number;
+  };
+  services: HealthCheckItem[];
+  recentLogs: DiagnosticLog[];
+  metrics: {
+    totalHackathons: number;
+    verifiedHackathons: number;
+    totalUsers: number;
+    totalTeams: number;
+    totalChatMessages: number;
+    totalSavedBookmarks: number;
+    activeIngestionSources: number;
+    pushSubscriptionsCount: number;
+    emailAlertsDispatched: number;
+  };
+}
+
+export interface ServiceTestResult {
+  serviceId: ServiceId;
+  status: ServiceHealthStatus;
+  latencyMs: number;
+  timestamp: string;
+  testName: string;
+  details: string;
+  payload?: any;
+}

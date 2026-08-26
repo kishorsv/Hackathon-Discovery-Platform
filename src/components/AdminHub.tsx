@@ -30,6 +30,7 @@ import {
 import { Hackathon, IngestionSource, VerificationStatus } from '../types';
 import { formatCurrency, formatDate, triggerConfetti } from '../utils/formatters';
 import { adminApi } from '../services/api';
+import { ApiHealthDashboard } from './ApiHealthDashboard';
 
 interface AdminHubProps {
   hackathons: Hackathon[];
@@ -40,6 +41,7 @@ interface AdminHubProps {
   onSyncSources: () => void;
   isSyncing: boolean;
   currentUser?: any;
+  onOpenApiHealthPage?: () => void;
 }
 
 export const AdminHub: React.FC<AdminHubProps> = ({
@@ -521,122 +523,10 @@ export const AdminHub: React.FC<AdminHubProps> = ({
       {/* TAB: SYSTEM & HEALTH DIAGNOSTICS */}
       {activeTab === 'system' && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Server className="w-4 h-4 text-emerald-400" />
-                <span>PostgreSQL & Core Infrastructure Health</span>
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Real-time connection states, memory usage, latency checks, and database record metrics.
-              </p>
-            </div>
-
-            <button
-              onClick={fetchSystemDiagnostics}
-              disabled={loadingDiagnostics}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-lg shadow-emerald-600/20"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingDiagnostics ? 'animate-spin' : ''}`} />
-              <span>{loadingDiagnostics ? 'Running Check...' : 'Run Diagnostics'}</span>
-            </button>
-          </div>
-
-          {loadingDiagnostics ? (
-            <div className="p-12 text-center text-slate-400 rounded-3xl bg-slate-900/80 border border-white/10">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-emerald-400 mb-2" />
-              <p className="text-xs">Probing database query latency and server health...</p>
-            </div>
-          ) : systemDiagnostics ? (
-            <div className="space-y-6">
-              {/* Overall Status Box */}
-              <div className="p-6 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-900/90 to-emerald-950/40 border border-emerald-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-                    <CheckCircle2 className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-base font-bold text-white">System Status:</span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold text-xs border border-emerald-500/40">
-                        {systemDiagnostics.systemStatus || 'HEALTHY & ONLINE'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Server Uptime: <span className="text-slate-200 font-mono font-bold">{systemDiagnostics.uptime || 'Active'}</span> • Probe Timestamp: {new Date(systemDiagnostics.timestamp).toLocaleTimeString()}
-                    </p>
-                  </div>
-                </div>
-
-                {systemDiagnostics.memory && (
-                  <div className="flex items-center gap-3 text-xs bg-slate-950/60 p-3 rounded-2xl border border-white/5 font-mono">
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">HEAP USED</span>
-                      <span className="text-emerald-300 font-bold">{systemDiagnostics.memory.heapUsedMB} MB</span>
-                    </div>
-                    <div className="w-px h-6 bg-white/10" />
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">TOTAL HEAP</span>
-                      <span className="text-slate-300 font-bold">{systemDiagnostics.memory.heapTotalMB} MB</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Subsystem Components Health */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Subsystems & Core Microservices</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {(systemDiagnostics.components || []).map((comp: any, idx: number) => (
-                    <div key={idx} className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full ${comp.status === 'ONLINE' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-                          <h5 className="text-xs font-bold text-white">{comp.name}</h5>
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-1">{comp.details}</p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${comp.status === 'ONLINE' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                          {comp.status}
-                        </span>
-                        <p className="text-[10px] text-slate-500 font-mono mt-1">{comp.latencyMs}ms latency</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Database Metrics Grid */}
-              {systemDiagnostics.metrics && (
-                <div className="space-y-3">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Database Record Counts</h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5">
-                      <p className="text-[10px] text-slate-400 uppercase font-bold">Hackathons</p>
-                      <p className="text-xl font-bold text-white mt-1">{systemDiagnostics.metrics.totalHackathons}</p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5">
-                      <p className="text-[10px] text-purple-400 uppercase font-bold">Registered Users</p>
-                      <p className="text-xl font-bold text-purple-300 mt-1">{systemDiagnostics.metrics.totalUsers}</p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5">
-                      <p className="text-[10px] text-cyan-400 uppercase font-bold">Active Teams</p>
-                      <p className="text-xl font-bold text-cyan-300 mt-1">{systemDiagnostics.metrics.totalTeams}</p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5">
-                      <p className="text-[10px] text-amber-400 uppercase font-bold">Chat Messages</p>
-                      <p className="text-xl font-bold text-amber-300 mt-1">{systemDiagnostics.metrics.totalChatMessages}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="p-8 text-center text-slate-400 rounded-3xl bg-slate-900/80 border border-white/10">
-              Click "Run Diagnostics" to verify all database and API connections.
-            </div>
-          )}
+          <ApiHealthDashboard 
+            currentUser={currentUser}
+            onNavigateBack={() => setActiveTab('listings')}
+          />
         </div>
       )}
 
