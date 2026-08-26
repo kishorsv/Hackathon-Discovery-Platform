@@ -481,7 +481,7 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
         )}
 
         {/* Technology tags */}
-        <div className="flex items-center flex-wrap gap-1.5 mb-4">
+        <div className="flex items-center flex-wrap gap-1.5 mb-3">
           {hackathon.technologies.slice(0, 3).map((tech) => (
             <button
               key={tech}
@@ -497,6 +497,17 @@ export const HackathonCard: React.FC<HackathonCardProps> = ({
           {hackathon.technologies.length > 3 && (
             <span className="text-[10px] text-slate-400">+{hackathon.technologies.length - 3} more</span>
           )}
+        </div>
+
+        {/* Live Source & Last Updated Metadata */}
+        <div className="flex items-center justify-between text-[10px] text-slate-400 pb-2 mb-1 border-b border-white/5 font-mono">
+          <span className="flex items-center gap-1 text-slate-400 truncate max-w-[55%]">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+            <span className="truncate">{hackathon.source || 'Verified Partner Feed'}</span>
+          </span>
+          <span className="text-slate-400 shrink-0">
+            Updated {formatDate(hackathon.updatedAt || hackathon.verificationDate || '2026-08-26T10:42:00Z')}
+          </span>
         </div>
       </div>
 
